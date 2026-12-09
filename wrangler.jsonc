@@ -1,0 +1,16 @@
+// Worker di reading-log: asset statici in public/ più worker/index.js solo per /api/*.
+// Accesso protetto da Cloudflare Access (come health-os).
+{
+  "name": "reading-log",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "ACCESS_TEAM": "summer-wind-83ae.cloudflareaccess.com"
+  },
+  "observability": { "enabled": true }
+}
