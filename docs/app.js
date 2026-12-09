@@ -207,7 +207,8 @@ function setupPage() {
     </div>`;
 }
 
-const shownPlaylists = () => (S.sp?.playlists || []).filter(p => S.spSel.includes(p.id));
+// nell'ordine della selezione, che è l'ordine scelto da Ivana
+const shownPlaylists = () => S.spSel.map(id => (S.sp?.playlists || []).find(p => p.id === id)).filter(Boolean);
 
 function pickPage() {
   const sel = S.picking, all = S.sp?.playlists || [];
