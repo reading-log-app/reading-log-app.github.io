@@ -1,4 +1,5 @@
 .env*
 .wrangler/
+setup-link.html
 node_modules/
 .DS_Store

@@ -91,7 +91,8 @@ async function library(env) {
     if (doc) used.add(doc.id);
     return {
       id: `lit-${b.id}`, title: shortTitle(b.title), author: b.authors.map(a => a.name.replace(/\s*\(.*?\)/g, "")).join(", "),
-      cover: b.cover || doc?.image_url || null, readerUrl: doc?.url || null, source: "Literal",
+      // la copertina dell'epub in Reader è quasi sempre più grande (800-1600 px) di quella di Literal (~300 px)
+      cover: doc?.image_url || b.cover || null, readerUrl: doc?.url || null, source: "Literal",
     };
   });
   for (const d of files.filter(d => (d.tags && d.tags.shortlist) && !used.has(d.id))) {
