@@ -1,23 +1,30 @@
-// Reading Log: home (Continue Reading, fonti, Currently Reading) e liste di Reader.
+// Reading Log: scelta (home, Books, Long-form, Newsletters), preparazione (durata e ascolto),
+// sessione in corso, fine sessione con la riga del log aperta in Obsidian (Advanced URI).
 // I dati arrivano dal Worker; la chiave personale si imposta una volta aprendo
 // https://reading-log-app.github.io/#key=... e resta nel localStorage del dispositivo.
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 const SOURCES = [
-  { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517",
+  { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
+  { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
     url:"https://read.readwise.io/filter/in%3Ainbox%20AND%20category%3Aarticle%20AND%20tag__not%3Aavvelenata" },
-  { id:"newsletters", title:"Newsletters", color:"#2f5fd0", grad:"#1d3c8c",
+  { id:"newsletters", title:"Newsletters", color:"#2f5fd0", grad:"#1d3c8c", label:"Newsletter",
     url:"https://read.readwise.io/filter/in%3Ainbox%20AND%20category%3Aemail" },
-  { id:"deepstash", title:"Deepstash", color:"#2f7d5c", grad:"#1b4d38", sub:"App" },
-  { id:"podcast", title:"Podcast / video", color:"#4a5568", grad:"#2a313d", sub:"Informative" },
-  { id:"bible", title:"Bible", color:"#9a7b3c", grad:"#5e4a22", sub:"Daily reading" },
+  { id:"deepstash", title:"Deepstash", color:"#2f7d5c", grad:"#1b4d38", sub:"App", label:"Deepstash" },
+  { id:"podcast", title:"Podcast / video", color:"#4a5568", grad:"#2a313d", sub:"Informative", label:"Podcast / Informative video" },
+  { id:"bible", title:"Bible", color:"#9a7b3c", grad:"#5e4a22", sub:"Daily reading", label:"Bibbia" },
 ];
+const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pagina elenco
+const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
+const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
 const PAGE = 40;
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
 };
+const json = k => { try { return JSON.parse(store.get(k) || "null"); } catch { return null; } };
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 const ICON = {
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>`,
@@ -32,69 +39,203 @@ const ICON = {
 const KEY = store.get("rl_key");
 
 // ---------- state ----------
-const S = { lib: null, view: "home", sel: null, shown: PAGE, loading: false, error: null };
-try { S.lib = JSON.parse(store.get("rl_library") || "null"); } catch {}
+// view: home | books | longform | newsletters | setup | session | finish
+const S = {
+  lib: json("rl_library"), sessions: json("rl_sessions") || [], config: json("rl_config"),
+  view: "home", pick: null, setup: null, fin: null, shown: PAGE, loading: false, error: null,
+  run: json("rl_session"), // sessione in corso, sopravvive alla chiusura dell'app
+};
+
+const call = (path, body) => fetch(API + path, {
+  method: body ? "POST" : "GET", keepalive: !!body, cache: "no-store",
+  headers: { Authorization: `Bearer ${KEY}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+  body: body ? JSON.stringify(body) : undefined,
+});
 
 async function load(refresh = false) {
   S.loading = true; S.error = null; render();
   try {
-    const r = await fetch(`${API}/api/library${refresh ? "?refresh=1" : ""}`, { headers: { Authorization: `Bearer ${KEY}` }, cache: "no-store" });
+    const [r, rs, rc] = await Promise.all([call(`/api/library${refresh ? "?refresh=1" : ""}`), call("/api/sessions"), call("/api/config")]);
     if (r.status === 401) throw new Error("This device has no valid key.");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
     S.lib = d; store.set("rl_library", JSON.stringify(d));
+    if (rs.ok) { S.sessions = await rs.json(); store.set("rl_sessions", JSON.stringify(S.sessions)); }
+    if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
   } catch (e) { S.error = e.message || "Could not load your library."; }
   S.loading = false; render();
 }
 
 // ---------- helpers ----------
+const pad = n => String(n).padStart(2, "0");
+const hhmm = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const ymd = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const today = () => new Date().toLocaleDateString("en-GB", { weekday:"long", day:"numeric", month:"long" });
-const srcSub = s => s.id === "longform" ? `${S.lib?.longform.count ?? "–"} in Reader`
+const shortDate = s => new Date(s + "T12:00").toLocaleDateString("en-GB", { day:"numeric", month:"short" });
+const norm = s => (s || "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/\s+/g, " ").trim();
+const srcSub = s => s.id === "books" ? `${S.lib?.books.length ?? "–"} in progress`
+  : s.id === "longform" ? `${S.lib?.longform.count ?? "–"} in Reader`
   : s.id === "newsletters" ? `${S.lib?.newsletters.count ?? "–"} in Reader` : s.sub;
-function selected() {
-  const s = S.sel; if (!s || !S.lib) return null;
-  if (s.kind === "book") { const b = S.lib.books.find(x => x.id === s.id); return b && { title:b.title, by:b.author, img:b.cover, url:b.readerUrl, book:true }; }
-  // Long-form e Newsletters: si leggono più documenti per sessione, "Start" apre il filtro di Reader
-  const src = SOURCES.find(x => x.id === s.id); return { title:src.title, by:srcSub(src), url:src.url || null, start:true };
-}
 const cover = (b, cls = "") => b.cover ? `<img loading="lazy" src="${esc(b.cover)}" alt="" class="${cls}">` : `<div class="noc ${cls}">${esc(b.title)}</div>`;
 
+// le righe del log hanno il titolo come lo scrive Ivana ("Francesco (Barbero)"): abbinamento al libro per inizio del titolo
+function bookOf(label) {
+  const k = norm(label.replace(/\s*\(.*$/, ""));
+  if (k.length < 4 || !S.lib) return null;
+  return S.lib.books.find(b => { const t = norm(b.title); return t.startsWith(k) || k.startsWith(t); }) || null;
+}
+const lastFor = label => [...S.sessions].reverse().find(x => x.label === label);
+function bookLabel(b) {
+  const prev = [...S.sessions].reverse().find(x => bookOf(x.label)?.id === b.id);
+  if (prev) return prev.label;
+  const surname = (b.author || "").split(",")[0].trim().split(" ").pop();
+  return surname ? `${b.title} (${surname})` : b.title;
+}
+
+function pickInfo(p) {
+  if (p.kind === "book") {
+    const b = S.lib?.books.find(x => x.id === p.id); if (!b) return null;
+    return { title:b.title, by:b.author, img:b.cover, url:b.readerUrl, label:bookLabel(b), book:true };
+  }
+  const s = SOURCES.find(x => x.id === p.id);
+  return { title:s.title, by:srcSub(s), url:s.url || null, label:s.label, src:s };
+}
+
+function recentBooks() {
+  const seen = new Set(), out = [];
+  for (const x of [...S.sessions].reverse()) {
+    const b = bookOf(x.label);
+    if (!b || seen.has(b.id)) continue;
+    seen.add(b.id);
+    if (!x.finished) out.push({ b, x });
+    if (out.length === 8) break;
+  }
+  return out;
+}
+
+function musicOptions() {
+  const count = {};
+  for (const x of S.sessions.slice(-120)) {
+    const m = (x.music || "").trim();
+    if (!m || /^no music/i.test(m) || /^audiobook/i.test(m)) continue;
+    count[m] = (count[m] || 0) + 1;
+  }
+  return [SILENCE, AUDIO, ...Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0])];
+}
+
 // ---------- views ----------
+const backBtn = () => `<button class="bk" data-act="back" aria-label="Back">${ICON.back}</button>`;
+const art = s => `<div class="art" style="background:linear-gradient(160deg, ${s.color}cc, ${s.grad})">${s.title.replace("-", "-<br>").replace(" / ", " /<br>")}</div>`;
+
 function home() {
-  const lib = S.lib;
-  const recent = []; // "Continue Reading" si riempie con le sessioni salvate (passo successivo)
+  const lib = S.lib, recent = lib ? recentBooks() : [];
+  const run = S.run;
   return `
     <header class="head"><div><h1>Reading Log</h1><div class="sub">${today()}</div></div>
       <button class="refresh ${S.loading ? "spin" : ""}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
     ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
-    ${recent.length ? `<div class="sec">Continue Reading</div><div class="up">${recent.join("")}</div>` : ""}
+    ${run ? `<button class="now" data-act="session"><span>Reading now</span><b class="clamp2">${esc(run.title)}</b><small>Until ${hhmm(run.endAt)}</small></button>` : ""}
+    ${recent.length ? `<div class="sec">Continue Reading</div><div class="up">${recent.map(({ b, x }) => `
+      <button class="card" data-book="${esc(b.id)}"><div class="blur" style="background-image:url('${esc(b.cover || "")}')"></div>
+        <div class="in">${cover(b)}<div><div class="k">Last read · ${shortDate(x.date)}</div><div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></div>
+        <div class="last">${x.minutes} min${x.music && x.music !== SILENCE ? ` · ${esc(x.music)}` : ""}</div></button>`).join("")}</div>` : ""}
     <div class="sec">From Reader &amp; more</div>
-    <div class="tiles">${SOURCES.map(s => `<button class="tile ${S.sel?.kind === "src" && S.sel.id === s.id ? "on" : ""}" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
+    <div class="tiles">${SOURCES.map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
     <div class="sec">Currently Reading <small>${lib ? lib.books.length : ""}</small></div>
-    <div class="grid">${lib ? lib.books.map(b => `<button data-book="${esc(b.id)}" class="${S.sel?.kind === "book" && S.sel.id === b.id ? "on" : ""}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")
+    <div class="grid">${lib ? lib.books.map(b => `<button data-book="${esc(b.id)}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")
       : Array.from({ length: 9 }, () => `<div><div class="skel" style="aspect-ratio:2/3"></div></div>`).join("")}</div>`;
 }
 
-function sourcePage(id) {
-  const src = SOURCES.find(s => s.id === id), list = S.lib?.[id];
-  const items = list ? list.items.slice(0, S.shown) : [];
-  return `
+function listPage(id) {
+  const src = SOURCES.find(s => s.id === id);
+  const head = sub => `
     <div class="show"><div class="bg" style="background:linear-gradient(160deg, ${src.color}, ${src.grad})"></div>
-      <button class="bk" data-act="home" aria-label="Back">${ICON.back}</button>
-      <div class="art" style="background:linear-gradient(160deg, ${src.color}cc, ${src.grad})">${src.title.replace("-", "-<br>")}</div>
-      <h1>${src.title}</h1><div class="s">${list ? `${list.count} to read · Reader` : ""}</div></div>
-    ${items.map(d => `<div class="ep">
+      ${backBtn()}${art(src)}<h1>${src.title}</h1><div class="s">${sub}</div>
+      ${id !== "books" ? `<button class="cta light" data-src-start="${id}">Start</button>` : ""}</div>`;
+  if (id === "books") {
+    const books = S.lib?.books || [];
+    return head(`${books.length} in progress · tap a book to start`) + books.map(b => `<button class="ep book" data-book="${esc(b.id)}">
+        ${b.cover ? `<img loading="lazy" src="${esc(b.cover)}" alt="">` : `<div class="ph">${esc(b.title[0])}</div>`}
+        <div><div class="d">${esc(b.source)}</div><div class="t clamp2">${esc(b.title)}</div><div class="m">${esc(b.author)}</div></div></button>`).join("");
+  }
+  const list = S.lib?.[id];
+  const items = list ? list.items.slice(0, S.shown) : [];
+  return head(list ? `${list.count} to read · Reader` : "") + items.map(d => `<div class="ep">
         ${d.image ? `<img loading="lazy" src="${esc(d.image)}" alt="">` : `<div class="ph">${esc((d.site || d.author || "?")[0])}</div>`}
         <div><div class="d">${esc(d.site || d.author || "")}</div><div class="t clamp2">${esc(d.title)}</div>
-        <div class="m">${d.minutes ? `${d.minutes} min read` : ""}${d.author && d.site ? ` · ${esc(d.author)}` : ""}</div></div></div>`).join("")}
-    ${list && list.items.length > S.shown ? `<button class="more" data-act="more">Show more</button>` : ""}`;
+        <div class="m">${d.minutes ? `${d.minutes} min read` : ""}${d.author && d.site ? ` · ${esc(d.author)}` : ""}</div></div></div>`).join("")
+    + (list && list.items.length > S.shown ? `<button class="more" data-act="more">Show more</button>` : "");
 }
 
-function bottom() {
-  const it = selected(); if (!it) return "";
-  return `<div class="bottom"><div class="in">${it.img ? `<img src="${esc(it.img)}" alt="" class="${it.square ? "sq" : ""}">` : ""}
-    <div class="t clamp2">${esc(it.title)}<small>${esc(it.by || "")}</small></div>
-    ${it.url ? `<a class="go" href="${esc(it.url)}" target="_blank" rel="noopener">${it.start ? "Start" : "Open"}</a>` : ""}</div></div>`;
+function hero(it) {
+  return it.book
+    ? `<div class="hero">${it.img ? `<img src="${esc(it.img)}" alt="" class="hcover">` : `<div class="noc hcover">${esc(it.title)}</div>`}`
+    : `<div class="hero">${art(it.src)}`;
+}
+
+function setupPage() {
+  const it = pickInfo(S.pick); if (!it) return "";
+  const st = S.setup, music = musicOptions();
+  if (!music.includes(st.music) && st.music) music.push(st.music);
+  const canPush = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+  const startAttrs = `data-act="start" class="cta"`;
+  return `
+    <div class="page">${backBtn()}
+      ${hero(it)}<h1 class="clamp2">${esc(it.title)}</h1><div class="by">${esc(it.by || "")}</div></div>
+      <div class="lbl">Duration</div>
+      <div class="chips">${DURATIONS.map(m => `<button class="chip ${st.minutes === m ? "on" : ""}" data-min="${m}">${m} min</button>`).join("")}</div>
+      <div class="lbl">Listening</div>
+      <div class="chips">${music.map(m => `<button class="chip ${st.music === m && !st.other ? "on" : ""}" data-music="${esc(m)}">${m === SILENCE ? "Silence" : esc(m)}</button>`).join("")}
+        <button class="chip ${st.other ? "on" : ""}" data-act="other">Other…</button></div>
+      ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
+      ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
+      ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
+      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
+      <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div>
+    </div>`;
+}
+
+function sessionPage() {
+  const r = S.run, now = Date.now();
+  const done = Math.min(r.minutes, Math.floor((now - r.startAt) / 60000));
+  const pct = Math.min(100, (now - r.startAt) / (r.endAt - r.startAt) * 100);
+  const it = r.book ? { book:true, img:r.img, title:r.title } : { src:SOURCES.find(s => s.id === r.pick.id), title:r.title };
+  return `
+    <div class="page">
+      ${hero(it)}<div class="k">Reading</div><h1 class="clamp2">${esc(r.title)}</h1>
+        <div class="until">Until ${hhmm(r.endAt)}</div>
+        <div class="bar"><i style="width:${pct}%"></i></div>
+        <div class="by">${done} of ${r.minutes} min · ${r.music === SILENCE ? "Silence" : esc(r.music)}</div></div>
+      ${r.url ? `<a class="cta" href="${esc(r.url)}" target="_blank" rel="noopener">Back to Reader</a>` : ""}
+      <button class="cta ${r.url ? "ghost" : ""}" data-act="finish">Finished early</button>
+      <div class="row2"><button class="link" data-act="home">Home</button><button class="link" data-act="cancel">Cancel session</button></div>
+    </div>`;
+}
+
+function logLine(f) {
+  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.finished ? " ↳ finished ✅" : ""}`;
+}
+function obsidianLink(line) {
+  const vault = S.config?.vault; if (!vault) return null;
+  return `obsidian://adv-uri?vault=${encodeURIComponent(vault)}&filepath=${encodeURIComponent("logs/reading-log.md")}&mode=append&data=${encodeURIComponent(line)}`;
+}
+
+function finishPage() {
+  const r = S.run, f = S.fin, line = logLine(f), link = obsidianLink(line);
+  return `
+    <div class="page">
+      <h1 class="big">Did you finish?</h1>
+      <div class="by">${esc(r.title)} · started ${f.time}</div>
+      <div class="lbl">Minutes read</div>
+      <div class="stepper"><button data-step="-5">−</button><input id="finMin" type="number" inputmode="numeric" min="1" value="${f.minutes}"><button data-step="5">+</button></div>
+      <div class="lbl">Title in the log</div>
+      <input class="field" id="finLabel" value="${esc(f.label)}" autocomplete="off">
+      ${r.book ? `<label class="tog"><input type="checkbox" id="finDone" ${f.finished ? "checked" : ""}> I finished the book</label>` : ""}
+      <div class="lbl">Line</div>
+      <div class="line" id="finLine">${esc(line)}</div>
+      ${link ? `<a class="cta" id="finSave" href="${esc(link)}" data-act="save">Save to log</a>` : `<div class="err">Vault name missing: reload the app.</div>`}
+      <div class="row2"><button class="link" data-act="keep">Keep reading</button><button class="link" data-act="cancel">Discard</button></div>
+    </div>`;
 }
 
 function render() {
@@ -111,41 +252,139 @@ function render() {
     });
     return;
   }
-  app.innerHTML = (S.view === "home" ? home() : sourcePage(S.view)) + bottom();
+  const v = S.view;
+  app.innerHTML = v === "home" ? home() : LISTS.includes(v) ? listPage(v)
+    : v === "setup" ? setupPage() : v === "session" && S.run ? sessionPage() : v === "finish" && S.run ? finishPage() : home();
 }
+
+// ---------- navigation ----------
+function go(view, push = true) {
+  if (push) history.pushState({ view }, "");
+  S.view = view; render(); window.scrollTo(0, 0);
+}
+function goHome() { S.view = "home"; S.pick = null; render(); window.scrollTo(0, 0); }
+// indietro del browser (swipe su iOS): durante una sessione si torna alla sessione, altrimenti alla home
+window.addEventListener("popstate", () => {
+  if (S.run && (S.view === "session" || S.view === "finish")) return;
+  if (S.view === "setup" && history.state?.view && LISTS.includes(history.state.view)) { S.view = history.state.view; return render(); }
+  goHome();
+});
+
+function openSetup(pick) {
+  S.pick = pick;
+  const it = pickInfo(pick), prev = it && lastFor(it.label);
+  const music = prev?.music && !/^no music/i.test(prev.music) ? prev.music : SILENCE;
+  S.setup = { minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "" };
+  go("setup");
+}
+
+function startSession() {
+  const it = pickInfo(S.pick), st = S.setup, now = Date.now();
+  const music = st.other ? (st.otherText.trim() || SILENCE) : st.music;
+  S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book,
+    minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000 };
+  store.set("rl_session", JSON.stringify(S.run));
+  call("/api/session/start", { endAt: S.run.endAt }).catch(() => {});
+  history.replaceState({ view:"session" }, "");
+  S.view = "session"; render(); window.scrollTo(0, 0);
+}
+
+function openFinish(early) {
+  const r = S.run;
+  const elapsed = Math.max(1, Math.round((Date.now() - r.startAt) / 60000));
+  S.fin = { date:ymd(r.startAt), time:hhmm(r.startAt), minutes: early ? Math.min(elapsed, r.minutes) : r.minutes,
+    label:r.label, music:r.music, finished:false };
+  S.view = "finish"; render(); window.scrollTo(0, 0);
+}
+
+function endSession(saved) {
+  if (saved) {
+    const entry = { ...S.fin };
+    S.sessions.push(entry); store.set("rl_sessions", JSON.stringify(S.sessions));
+    call("/api/session/save", { entry }).catch(() => {});
+  } else call("/api/session/clear", {}).catch(() => {});
+  S.run = null; S.fin = null; store.del("rl_session");
+}
+
+// aggiorna solo riga e link mentre si scrive, senza ridisegnare (il campo perderebbe il focus)
+function refreshLine() {
+  const line = logLine(S.fin), el = document.getElementById("finLine"), a = document.getElementById("finSave");
+  if (el) el.textContent = line;
+  if (a) a.href = obsidianLink(line);
+}
+
+// ---------- notifiche ----------
+function b64ToBytes(s) {
+  const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+async function pushSubscribe(ask) {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !S.config?.vapid) return;
+  try {
+    if (ask && Notification.permission === "default") await Notification.requestPermission();
+    if (Notification.permission !== "granted") return render();
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription()
+      || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(S.config.vapid) });
+    await call("/api/push/subscribe", { endpoint: sub.endpoint });
+  } catch (e) { console.warn("push", e); }
+  if (ask) render();
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 // ---------- events ----------
 document.addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.act === "refresh") return load(true);
-  if (b.dataset.act === "home") return history.state?.view ? history.back() : goHome();
-  if (b.dataset.act === "more") { S.shown += PAGE; return render(); }
-  if (b.dataset.book) { S.sel = { kind:"book", id:b.dataset.book }; return render(); }
+  const b = e.target.closest("button, a[data-act]"); if (!b) return;
+  const act = b.dataset.act;
+  if (act === "refresh") return load(true);
+  if (act === "back") return history.state?.view ? history.back() : goHome();
+  if (act === "home") return goHome();
+  if (act === "more") { S.shown += PAGE; return render(); }
+  if (act === "session") { S.view = S.run && Date.now() >= S.run.endAt ? "finish" : "session"; if (S.view === "finish") return openFinish(false); return render(); }
+  if (act === "notify") return pushSubscribe(true);
+  if (act === "other") { S.setup.other = true; render(); return document.getElementById("otherMusic")?.focus(); }
+  if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
+  if (act === "finish") return openFinish(true);
+  if (act === "keep") { S.view = "session"; return render(); }
+  if (act === "cancel") { endSession(false); return goHome(); }
+  if (act === "save") { endSession(true); return setTimeout(goHome, 300); }
+  if (b.dataset.min) { S.setup.minutes = +b.dataset.min; return render(); }
+  if (b.dataset.music) { S.setup.music = b.dataset.music; S.setup.other = false; return render(); }
+  if (b.dataset.step) {
+    S.fin.minutes = Math.max(1, (+S.fin.minutes || 0) + +b.dataset.step);
+    document.getElementById("finMin").value = S.fin.minutes; return refreshLine();
+  }
+  if (b.dataset.book) return openSetup({ kind:"book", id:b.dataset.book });
+  if (b.dataset.srcStart) return openSetup({ kind:"src", id:b.dataset.srcStart });
   if (b.dataset.src) {
     const id = b.dataset.src;
-    S.sel = { kind:"src", id };
-    if (id === "longform" || id === "newsletters") {
-      history.pushState({ view:id }, "");
-      S.view = id; S.shown = PAGE; render(); return window.scrollTo(0, 0);
-    }
-    return render();
+    if (LISTS.includes(id)) { S.shown = PAGE; return go(id); }
+    return openSetup({ kind:"src", id });
   }
 });
 
-// indietro del browser (swipe su iOS) dalle liste torna alla home invece di uscire dall'app
-function goHome() { S.view = "home"; S.sel = null; render(); window.scrollTo(0, 0); }
-window.addEventListener("popstate", () => { if (S.view !== "home") goHome(); });
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.id === "otherMusic") S.setup.otherText = t.value;
+  if (!S.fin) return;
+  if (t.id === "finMin") S.fin.minutes = Math.max(1, parseInt(t.value, 10) || 1);
+  if (t.id === "finLabel") S.fin.label = t.value.trim();
+  if (t.id === "finDone") S.fin.finished = t.checked;
+  refreshLine();
+});
+document.addEventListener("change", e => { if (e.target.id === "finDone") { S.fin.finished = e.target.checked; refreshLine(); } });
 
-// Chrome su iOS: con la barra degli strumenti ritratta il fondo del layout finisce sotto lo schermo
-// e la barra in basso resta tagliata. La si alza della parte che non si vede.
-function fitBottom() {
-  const vv = window.visualViewport; if (!vv) return;
-  const hidden = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-  document.documentElement.style.setProperty("--vv-gap", hidden + "px");
+// sessione in corso: all'apertura, al ritorno nell'app e ogni 20 secondi si controlla se il tempo è finito
+// (iOS sospende i timer in background, i minuti si contano dagli orari salvati)
+function tick() {
+  if (!S.run) return;
+  if (S.view === "session" && Date.now() >= S.run.endAt) return openFinish(false);
+  if (S.view === "session") render();
 }
-window.visualViewport?.addEventListener("resize", fitBottom);
-window.visualViewport?.addEventListener("scroll", fitBottom);
-fitBottom();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+setInterval(tick, 20000);
 
+if (S.run) S.view = "session";
 render();
+tick();
 if (KEY) load();
