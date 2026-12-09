@@ -28,6 +28,7 @@ const json = k => { try { return JSON.parse(store.get(k) || "null"); } catch { r
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
 const ICON = {
   refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>`,
+  home: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/></svg>`,
   back: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>`,
 };
 
@@ -131,7 +132,7 @@ function recentBooks() {
 const musicOptions = () => [SILENCE, AUDIO];
 
 // ---------- views ----------
-const backBtn = () => `<button class="bk" data-act="back" aria-label="Back">${ICON.back}</button>`;
+const backBtn = () => `<button class="bk" data-act="back" aria-label="Back">${ICON.back}</button><button class="bk hm" data-act="home" aria-label="Home">${ICON.home}</button>`;
 const art = s => `<div class="art" style="background:linear-gradient(160deg, ${s.color}cc, ${s.grad})">${s.title.replace("-", "-<br>").replace(" / ", " /<br>")}</div>`;
 
 function home() {
@@ -291,7 +292,7 @@ function go(view, push = true) {
   if (push) history.pushState({ view }, "");
   S.view = view; render(); window.scrollTo(0, 0);
 }
-function goHome() { S.view = "home"; S.pick = null; render(); window.scrollTo(0, 0); }
+function goHome() { S.view = "home"; S.pick = null; S.picking = null; render(); window.scrollTo(0, 0); }
 // indietro del browser (swipe su iOS): durante una sessione si torna alla sessione, altrimenti alla home
 window.addEventListener("popstate", () => {
   if (S.run && (S.view === "session" || S.view === "finish")) return;
