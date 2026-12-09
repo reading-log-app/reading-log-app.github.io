@@ -113,15 +113,9 @@ function recentBooks() {
   return out;
 }
 
-function musicOptions() {
-  const count = {};
-  for (const x of S.sessions.slice(-120)) {
-    const m = (x.music || "").trim();
-    if (!m || /^no music/i.test(m) || /^audiobook/i.test(m)) continue;
-    count[m] = (count[m] || 0) + 1;
-  }
-  return [SILENCE, AUDIO, ...Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 4).map(e => e[0])];
-}
+// le musiche del log sono nomi scritti a mano, spesso di playlist che non esistono più:
+// finché non c'è Spotify restano solo le due voci fisse più "Other…"
+const musicOptions = () => [SILENCE, AUDIO];
 
 // ---------- views ----------
 const backBtn = () => `<button class="bk" data-act="back" aria-label="Back">${ICON.back}</button>`;
@@ -176,7 +170,6 @@ function hero(it) {
 function setupPage() {
   const it = pickInfo(S.pick); if (!it) return "";
   const st = S.setup, music = musicOptions();
-  if (!music.includes(st.music) && st.music) music.push(st.music);
   const canPush = "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
   const startAttrs = `data-act="start" class="cta"`;
   return `
@@ -273,7 +266,7 @@ window.addEventListener("popstate", () => {
 function openSetup(pick) {
   S.pick = pick;
   const it = pickInfo(pick), prev = it && lastFor(it.label);
-  const music = prev?.music && !/^no music/i.test(prev.music) ? prev.music : SILENCE;
+  const music = prev?.music === AUDIO ? AUDIO : SILENCE;
   S.setup = { minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "" };
   go("setup");
 }
