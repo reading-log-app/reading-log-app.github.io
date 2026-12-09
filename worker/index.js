@@ -3,6 +3,7 @@
 // di Reader), long-form (articoli in Inbox + Wittgenstein nel Feed), newsletter.
 // La risposta resta in cache 15 minuti; ?refresh=1 la rigenera.
 // /api/session/*, /api/sessions, /api/push/*: sessioni di lettura e notifica di fine sessione.
+// /api/spotify/*, /spotify/callback: playlist di Ivana e avvio della riproduzione.
 
 const CACHE_TTL = 900;
 
@@ -136,6 +137,87 @@ async function pushAll(env) {
   return results;
 }
 
+// ---------- Spotify (Authorization Code con PKCE, il refresh token resta in KV) ----------
+// Il login passa dal Worker, così funziona anche dalla webapp aggiunta alla Home di iOS.
+const SP_SCOPES = "playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state";
+const SP_REDIRECT = "https://reading-log.ivana-dicarlo.workers.dev/spotify/callback";
+const rand = n => b64u(crypto.getRandomValues(new Uint8Array(n)));
+
+async function spLoginUrl(env) {
+  const state = rand(16), verifier = rand(48);
+  const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  await env.KV.put(`sp_state_${state}`, verifier, { expirationTtl: 900 });
+  const q = new URLSearchParams({ client_id: env.SPOTIFY_CLIENT_ID, response_type: "code", redirect_uri: SP_REDIRECT,
+    scope: SP_SCOPES, state, code_challenge_method: "S256", code_challenge: challenge });
+  return `https://accounts.spotify.com/authorize?${q}`;
+}
+
+async function spToken(env, params) {
+  const r = await fetch("https://accounts.spotify.com/api/token", { method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.SPOTIFY_CLIENT_ID, ...params }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(`Spotify token: ${d.error_description || d.error || r.status}`);
+  if (d.refresh_token) await env.KV.put("sp_refresh", d.refresh_token);
+  await env.KV.put("sp_access", d.access_token, { expirationTtl: Math.max(60, d.expires_in - 120) });
+  return d.access_token;
+}
+
+async function spCallback(env, url) {
+  const page = msg => new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reading Log</title><body style="font:17px -apple-system,system-ui;text-align:center;padding:60px 24px">${msg}
+<p><a href="${env.ALLOWED_ORIGIN}/" style="color:inherit">Back to Reading Log</a></p></body>`, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  const state = url.searchParams.get("state"), code = url.searchParams.get("code");
+  const verifier = state && await env.KV.get(`sp_state_${state}`);
+  if (!verifier || !code) return page("<h2>Spotify not connected</h2><p>The link has expired. Try again from the app.</p>");
+  await env.KV.delete(`sp_state_${state}`);
+  await spToken(env, { grant_type: "authorization_code", code, redirect_uri: SP_REDIRECT, code_verifier: verifier });
+  await env.KV.delete("sp_playlists");
+  return page("<h2>Spotify connected</h2><p>You can close this page and go back to the app.</p>");
+}
+
+async function spCall(env, path, init = {}) {
+  let token = await env.KV.get("sp_access");
+  if (!token) {
+    const refresh = await env.KV.get("sp_refresh");
+    if (!refresh) return null;
+    token = await spToken(env, { grant_type: "refresh_token", refresh_token: refresh });
+  }
+  return fetch(`https://api.spotify.com/v1${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers || {}) } });
+}
+
+// le playlist di Ivana prima, poi quelle salvate; cache 10 minuti
+async function spPlaylists(env, refresh) {
+  if (!refresh) { const c = await env.KV.get("sp_playlists", "json"); if (c) return c; }
+  const me = await spCall(env, "/me");
+  if (!me) return { connected: false };
+  const myId = (await me.json()).id;
+  const items = [];
+  for (let next = "/me/playlists?limit=50"; next && items.length < 300;) {
+    const r = await spCall(env, next); const d = await r.json();
+    items.push(...(d.items || []).filter(Boolean));
+    next = d.next ? d.next.replace("https://api.spotify.com/v1", "") : null;
+  }
+  const list = items.map(p => ({ id: p.id, name: p.name, uri: p.uri, url: p.external_urls?.spotify,
+    image: p.images?.[0]?.url || null, mine: p.owner?.id === myId }));
+  const out = { connected: true, playlists: [...list.filter(p => p.mine), ...list.filter(p => !p.mine)] };
+  await env.KV.put("sp_playlists", JSON.stringify(out), { expirationTtl: 600 });
+  return out;
+}
+
+// avvia la playlist sul dispositivo attivo, altrimenti sul primo disponibile (prima il telefono)
+async function spPlay(env, uri) {
+  const r = await spCall(env, "/me/player/devices");
+  if (!r) return { ok: false, reason: "not_connected" };
+  const devices = (await r.json()).devices || [];
+  const rank = d => d.is_active ? 0 : d.type === "Smartphone" ? 1 : d.type === "Computer" ? 2 : 3;
+  const dev = devices.filter(d => !d.is_restricted).sort((a, b) => rank(a) - rank(b))[0];
+  if (!dev) return { ok: false, reason: "no_device" };
+  const p = await spCall(env, `/me/player/play?device_id=${dev.id}`, { method: "PUT", body: JSON.stringify({ context_uri: uri }) });
+  if (p.status >= 300) return { ok: false, reason: `play_${p.status}` };
+  return { ok: true, device: dev.name };
+}
+
 async function api(request, env, url) {
   const body = request.method === "POST" ? await request.json().catch(() => ({})) : null;
   switch (url.pathname) {
@@ -156,6 +238,12 @@ async function api(request, env, url) {
     }
     case "/api/config":
       return json(env, { vapid: env.VAPID_PUBLIC, vault: env.VAULT });
+    case "/api/spotify/login":
+      return json(env, { url: await spLoginUrl(env) });
+    case "/api/spotify/playlists":
+      return json(env, await spPlaylists(env, url.searchParams.has("refresh")));
+    case "/api/spotify/play":
+      return json(env, await spPlay(env, body.uri));
     case "/api/push/subscribe": {
       const subs = (await env.KV.get("push_subs", "json") || []).filter(x => x.endpoint !== body.endpoint);
       subs.push({ endpoint: body.endpoint });
@@ -180,6 +268,8 @@ export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return new Response(null, { headers: cors(env) });
     const url = new URL(request.url);
+    // ritorno dal login Spotify: senza chiave, vale lo state salvato in KV
+    if (url.pathname === "/spotify/callback") return spCallback(env, url).catch(e => new Response(String(e.message || e), { status: 502 }));
     if ((request.headers.get("Authorization") || "") !== `Bearer ${env.APP_KEY}`) return json(env, { error: "unauthorized" }, 401);
 
     if (url.pathname === "/api/library" && request.method === "GET") {

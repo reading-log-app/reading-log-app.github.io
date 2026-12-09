@@ -44,6 +44,7 @@ const S = {
   lib: json("rl_library"), sessions: json("rl_sessions") || [], config: json("rl_config"),
   view: "home", pick: null, setup: null, fin: null, shown: PAGE, loading: false, error: null,
   run: json("rl_session"), // sessione in corso, sopravvive alla chiusura dell'app
+  sp: json("rl_spotify"), // { connected, playlists }
 };
 
 const call = (path, body) => fetch(API + path, {
@@ -62,8 +63,16 @@ async function load(refresh = false) {
     S.lib = d; store.set("rl_library", JSON.stringify(d));
     if (rs.ok) { S.sessions = await rs.json(); store.set("rl_sessions", JSON.stringify(S.sessions)); }
     if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
+    loadSpotify(refresh);
   } catch (e) { S.error = e.message || "Could not load your library."; }
   S.loading = false; render();
+}
+
+async function loadSpotify(refresh) {
+  try {
+    const r = await call(`/api/spotify/playlists${refresh ? "?refresh=1" : ""}`);
+    if (r.ok) { S.sp = await r.json(); store.set("rl_spotify", JSON.stringify(S.sp)); render(); }
+  } catch {}
 }
 
 // ---------- helpers ----------
@@ -178,8 +187,12 @@ function setupPage() {
       <div class="lbl">Duration</div>
       <div class="chips">${DURATIONS.map(m => `<button class="chip ${st.minutes === m ? "on" : ""}" data-min="${m}">${m} min</button>`).join("")}</div>
       <div class="lbl">Listening</div>
-      <div class="chips">${music.map(m => `<button class="chip ${st.music === m && !st.other ? "on" : ""}" data-music="${esc(m)}">${m === SILENCE ? "Silence" : esc(m)}</button>`).join("")}
+      <div class="chips">${music.map(m => `<button class="chip ${st.music === m && !st.other && !st.pl ? "on" : ""}" data-music="${esc(m)}">${m === SILENCE ? "Silence" : esc(m)}</button>`).join("")}
         <button class="chip ${st.other ? "on" : ""}" data-act="other">Other…</button></div>
+      ${S.sp?.connected ? `<div class="lbl">Spotify playlists <button class="mini" data-act="sp-refresh">${ICON.refresh}</button></div>
+        <div class="pls">${S.sp.playlists.map(p => `<button class="pl ${st.pl?.id === p.id ? "on" : ""}" data-pl="${esc(p.id)}">
+          ${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : `<div class="ph"></div>`}<span class="clamp2">${esc(p.name)}</span></button>`).join("")}</div>`
+        : `<button class="note" data-act="sp-login">Connect Spotify to pick a playlist</button>`}
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
@@ -199,6 +212,9 @@ function sessionPage() {
         <div class="until">Until ${hhmm(r.endAt)}</div>
         <div class="bar"><i style="width:${pct}%"></i></div>
         <div class="by">${done} of ${r.minutes} min · ${r.music === SILENCE ? "Silence" : esc(r.music)}</div></div>
+      ${r.pl && r.spotify === "pending" ? `<div class="hint">Starting Spotify…</div>` : ""}
+      ${r.pl && r.spotify === "ok" ? `<div class="hint">Playing on ${esc(r.device || "Spotify")}</div>` : ""}
+      ${r.pl && r.spotify && !["ok", "pending"].includes(r.spotify) ? `<a class="note" href="${esc(r.pl.url)}" target="_blank" rel="noopener">Spotify didn't start (open the Spotify app first). Open the playlist</a>` : ""}
       ${r.url ? `<a class="cta" href="${esc(r.url)}" target="_blank" rel="noopener">Back to Reader</a>` : ""}
       <button class="cta ${r.url ? "ghost" : ""}" data-act="finish">Finished early</button>
       <div class="row2"><button class="link" data-act="home">Home</button><button class="link" data-act="cancel">Cancel session</button></div>
@@ -267,15 +283,21 @@ function openSetup(pick) {
   S.pick = pick;
   const it = pickInfo(pick), prev = it && lastFor(it.label);
   const music = prev?.music === AUDIO ? AUDIO : SILENCE;
-  S.setup = { minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "" };
+  S.setup = { minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "", pl: null };
   go("setup");
 }
 
 function startSession() {
   const it = pickInfo(S.pick), st = S.setup, now = Date.now();
-  const music = st.other ? (st.otherText.trim() || SILENCE) : st.music;
+  const music = st.pl ? st.pl.name : st.other ? (st.otherText.trim() || SILENCE) : st.music;
   S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book,
-    minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000 };
+    minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000,
+    pl: st.pl ? { uri:st.pl.uri, url:st.pl.url } : null, spotify: st.pl ? "pending" : null };
+  if (st.pl) call("/api/spotify/play", { uri: st.pl.uri }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
+    if (!S.run) return;
+    S.run.spotify = d.ok ? "ok" : d.reason || "error"; S.run.device = d.device;
+    store.set("rl_session", JSON.stringify(S.run)); if (S.view === "session") render();
+  });
   store.set("rl_session", JSON.stringify(S.run));
   call("/api/session/start", { endAt: S.run.endAt }).catch(() => {});
   history.replaceState({ view:"session" }, "");
@@ -306,6 +328,17 @@ function refreshLine() {
   if (a) a.href = obsidianLink(line);
 }
 
+// ---------- Spotify ----------
+// il login si fa in una finestra a parte; tornando nell'app le playlist si ricaricano
+async function spotifyLogin() {
+  const w = window.open("", "_blank");
+  try {
+    const d = await (await call("/api/spotify/login")).json();
+    if (w) w.location.href = d.url; else location.href = d.url;
+  } catch { w?.close(); }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && KEY && !S.sp?.connected) loadSpotify(true); });
+
 // ---------- notifiche ----------
 function b64ToBytes(s) {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
@@ -335,14 +368,17 @@ document.addEventListener("click", e => {
   if (act === "more") { S.shown += PAGE; return render(); }
   if (act === "session") { S.view = S.run && Date.now() >= S.run.endAt ? "finish" : "session"; if (S.view === "finish") return openFinish(false); return render(); }
   if (act === "notify") return pushSubscribe(true);
-  if (act === "other") { S.setup.other = true; render(); return document.getElementById("otherMusic")?.focus(); }
+  if (act === "sp-login") return spotifyLogin();
+  if (act === "sp-refresh") return loadSpotify(true);
+  if (act === "other") { S.setup.other = true; S.setup.pl = null; render(); return document.getElementById("otherMusic")?.focus(); }
   if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
   if (act === "finish") return openFinish(true);
   if (act === "keep") { S.view = "session"; return render(); }
   if (act === "cancel") { endSession(false); return goHome(); }
   if (act === "save") { endSession(true); return setTimeout(goHome, 300); }
   if (b.dataset.min) { S.setup.minutes = +b.dataset.min; return render(); }
-  if (b.dataset.music) { S.setup.music = b.dataset.music; S.setup.other = false; return render(); }
+  if (b.dataset.music) { S.setup.music = b.dataset.music; S.setup.other = false; S.setup.pl = null; return render(); }
+  if (b.dataset.pl) { const p = S.sp.playlists.find(x => x.id === b.dataset.pl); S.setup.pl = S.setup.pl?.id === p.id ? null : p; S.setup.other = false; return render(); }
   if (b.dataset.step) {
     S.fin.minutes = Math.max(1, (+S.fin.minutes || 0) + +b.dataset.step);
     document.getElementById("finMin").value = S.fin.minutes; return refreshLine();

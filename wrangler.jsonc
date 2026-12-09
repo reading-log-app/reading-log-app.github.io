@@ -1,6 +1,6 @@
 // Worker di reading-log: solo API (/api/*) per la pagina su GitHub Pages
 // (https://reading-log-app.github.io). Ogni chiamata richiede la chiave personale.
-// Secret: APP_KEY, READWISE_TOKEN, LITERAL_EMAIL, LITERAL_PASSWORD, VAPID_PRIVATE_JWK, VAPID_PUBLIC, VAULT (copie locali in .env).
+// Secret: APP_KEY, READWISE_TOKEN, LITERAL_EMAIL, LITERAL_PASSWORD, VAPID_PRIVATE_JWK, VAPID_PUBLIC, VAULT, SPOTIFY_CLIENT_ID (copie locali in .env).
 {
   "name": "reading-log",
   "main": "worker/index.js",
