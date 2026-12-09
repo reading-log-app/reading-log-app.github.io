@@ -36,7 +36,7 @@ try { S.lib = JSON.parse(store.get("rl_library") || "null"); } catch {}
 async function load(refresh = false) {
   S.loading = true; S.error = null; render();
   try {
-    const r = await fetch(`${API}/api/library${refresh ? "?refresh=1" : ""}`, { headers: { Authorization: `Bearer ${KEY}` } });
+    const r = await fetch(`${API}/api/library${refresh ? "?refresh=1" : ""}`, { headers: { Authorization: `Bearer ${KEY}` }, cache: "no-store" });
     if (r.status === 401) throw new Error("This device has no valid key.");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
