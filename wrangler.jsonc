@@ -1,5 +1,6 @@
 // Worker di reading-log: solo API (/api/*) per la pagina su GitHub Pages
 // (https://reading-log-app.github.io). Ogni chiamata richiede la chiave personale.
+// Secret: APP_KEY, READWISE_TOKEN, LITERAL_EMAIL, LITERAL_PASSWORD (copie locali in .env).
 {
   "name": "reading-log",
   "main": "worker/index.js",
@@ -7,5 +8,7 @@
   "vars": {
     "ALLOWED_ORIGIN": "https://reading-log-app.github.io"
   },
+  // token Literal in cache, risposta di /api/library in cache, più avanti le sessioni
+  "kv_namespaces": [{ "binding": "KV", "id": "c3133ad8a308416b9d81f6e9afae1369" }],
   "observability": { "enabled": true }
 }
