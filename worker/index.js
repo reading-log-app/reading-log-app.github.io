@@ -243,6 +243,10 @@ async function api(request, env, url) {
     case "/api/spotify/playlists":
       // token revocato o scaduto: l'app torna a proporre "Connect Spotify"
       return json(env, await spPlaylists(env, url.searchParams.has("refresh")).catch(() => ({ connected: false })));
+    case "/api/spotify/selection":
+      // playlist da mostrare nella preparazione (id), scelte da Ivana; vuoto = nessuna scelta ancora
+      if (body) { await env.KV.put("sp_selection", JSON.stringify(body.ids || [])); return json(env, { ok: true }); }
+      return json(env, await env.KV.get("sp_selection", "json") || []);
     case "/api/spotify/play":
       return json(env, await spPlay(env, body.uri));
     case "/api/push/subscribe": {
