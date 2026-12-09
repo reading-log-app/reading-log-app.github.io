@@ -118,16 +118,23 @@ function render() {
 document.addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.act === "refresh") return load(true);
-  if (b.dataset.act === "home") { S.view = "home"; S.sel = null; render(); return window.scrollTo(0, 0); }
+  if (b.dataset.act === "home") return history.state?.view ? history.back() : goHome();
   if (b.dataset.act === "more") { S.shown += PAGE; return render(); }
   if (b.dataset.book) { S.sel = { kind:"book", id:b.dataset.book }; return render(); }
   if (b.dataset.src) {
     const id = b.dataset.src;
     S.sel = { kind:"src", id };
-    if (id === "longform" || id === "newsletters") { S.view = id; S.shown = PAGE; render(); return window.scrollTo(0, 0); }
+    if (id === "longform" || id === "newsletters") {
+      history.pushState({ view:id }, "");
+      S.view = id; S.shown = PAGE; render(); return window.scrollTo(0, 0);
+    }
     return render();
   }
 });
+
+// indietro del browser (swipe su iOS) dalle liste torna alla home invece di uscire dall'app
+function goHome() { S.view = "home"; S.sel = null; render(); window.scrollTo(0, 0); }
+window.addEventListener("popstate", () => { if (S.view !== "home") goHome(); });
 
 render();
 if (KEY) load();
