@@ -59,6 +59,18 @@ a { color:inherit; text-decoration:none; }
 .grid .a { font-size:11.5px; color:var(--muted); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .grid button.on img, .grid button.on .noc { box-shadow:0 0 0 3px var(--fg); }
 
+/* schermi larghi (Mac, iPad): pagina più ampia e copertine più grandi */
+@media (min-width: 760px) {
+  #app { max-width:1040px; }
+  .head, .sec { padding-left:28px; padding-right:28px; }
+  .up, .tiles { padding-left:28px; padding-right:28px; }
+  .grid { grid-template-columns:repeat(auto-fill, minmax(156px, 1fr)); gap:28px 22px; padding:0 28px; }
+  .grid .t { font-size:14px; margin-top:9px; }
+  .grid .a { font-size:12.5px; }
+  .tile { flex-basis:160px; height:160px; }
+  .bottom .in { max-width:984px; }
+}
+
 /* source page */
 .show { position:relative; isolation:isolate; color:#fff; overflow:hidden; padding:calc(env(safe-area-inset-top) + 60px) 18px 26px; margin-top:calc(-1 * (env(safe-area-inset-top) + 18px)); text-align:center; }
 .show .bg { position:absolute; inset:0; z-index:-1; }
