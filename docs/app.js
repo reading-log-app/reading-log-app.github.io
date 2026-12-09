@@ -136,5 +136,16 @@ document.addEventListener("click", e => {
 function goHome() { S.view = "home"; S.sel = null; render(); window.scrollTo(0, 0); }
 window.addEventListener("popstate", () => { if (S.view !== "home") goHome(); });
 
+// Chrome su iOS: con la barra degli strumenti ritratta il fondo del layout finisce sotto lo schermo
+// e la barra in basso resta tagliata. La si alza della parte che non si vede.
+function fitBottom() {
+  const vv = window.visualViewport; if (!vv) return;
+  const hidden = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  document.documentElement.style.setProperty("--vv-gap", hidden + "px");
+}
+window.visualViewport?.addEventListener("resize", fitBottom);
+window.visualViewport?.addEventListener("scroll", fitBottom);
+fitBottom();
+
 render();
 if (KEY) load();

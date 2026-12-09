@@ -87,7 +87,7 @@ a { color:inherit; text-decoration:none; }
 .more { display:block; margin:18px auto 0; padding:10px 18px; border-radius:999px; background:var(--fill); font:600 14px -apple-system, system-ui; }
 
 /* bottom bar */
-.bottom { position:fixed; left:0; right:0; bottom:0; z-index:5; padding:12px 16px calc(env(safe-area-inset-bottom) + 14px); background:var(--bar); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); border-top:.5px solid var(--sep); }
+.bottom { position:fixed; left:0; right:0; bottom:var(--vv-gap, 0px); z-index:5; padding:12px 16px calc(max(env(safe-area-inset-bottom), 20px) + 14px); background:var(--bar); -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); border-top:.5px solid var(--sep); }
 .bottom .in { max-width:688px; margin:0 auto; display:flex; gap:12px; align-items:center; }
 .bottom img { width:36px; height:54px; object-fit:cover; border-radius:4px; flex:none; }
 .bottom img.sq { height:40px; width:40px; }
