@@ -94,7 +94,7 @@ function bottom() {
   const it = selected(); if (!it) return "";
   return `<div class="bottom"><div class="in">${it.img ? `<img src="${esc(it.img)}" alt="" class="${it.square ? "sq" : ""}">` : ""}
     <div class="t clamp2">${esc(it.title)}<small>${esc(it.by || "")}</small></div>
-    ${it.url ? `<a class="go" href="${esc(it.url)}">${it.start ? "Start" : "Open"}</a>` : ""}</div></div>`;
+    ${it.url ? `<a class="go" href="${esc(it.url)}" target="_blank" rel="noopener">${it.start ? "Start" : "Open"}</a>` : ""}</div></div>`;
 }
 
 function render() {
