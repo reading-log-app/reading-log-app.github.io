@@ -241,7 +241,8 @@ async function api(request, env, url) {
     case "/api/spotify/login":
       return json(env, { url: await spLoginUrl(env) });
     case "/api/spotify/playlists":
-      return json(env, await spPlaylists(env, url.searchParams.has("refresh")));
+      // token revocato o scaduto: l'app torna a proporre "Connect Spotify"
+      return json(env, await spPlaylists(env, url.searchParams.has("refresh")).catch(() => ({ connected: false })));
     case "/api/spotify/play":
       return json(env, await spPlay(env, body.uri));
     case "/api/push/subscribe": {
