@@ -98,7 +98,15 @@ function bottom() {
 function render() {
   const app = document.getElementById("app");
   if (!KEY) {
-    app.innerHTML = `<div class="center"><div><img src="icon.svg" alt=""><h1>Reading Log</h1><p>Open your personal setup link on this device to connect it.</p></div></div>`;
+    // l'app aggiunta alla Home ha un archivio separato da Safari: la chiave si può incollare qui
+    app.innerHTML = `<div class="center"><div><img src="icon.svg" alt=""><h1>Reading Log</h1><p>Paste your setup link to connect this device.</p>
+      <form id="keyform" class="keyform"><input name="k" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://reading-log-app.github.io/#key=…"><button>Connect</button></form></div></div>`;
+    document.getElementById("keyform").addEventListener("submit", e => {
+      e.preventDefault();
+      const m = e.target.k.value.match(/([a-f0-9]{48})/);
+      if (!m) return;
+      store.set("rl_key", m[1]); location.reload();
+    });
     return;
   }
   app.innerHTML = (S.view === "home" ? home() : sourcePage(S.view)) + bottom();
