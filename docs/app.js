@@ -4,8 +4,10 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 const SOURCES = [
-  { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517" },
-  { id:"newsletters", title:"Newsletters", color:"#2f5fd0", grad:"#1d3c8c" },
+  { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517",
+    url:"https://read.readwise.io/filter/in%3Ainbox%20AND%20category%3Aarticle%20AND%20tag__not%3Aavvelenata" },
+  { id:"newsletters", title:"Newsletters", color:"#2f5fd0", grad:"#1d3c8c",
+    url:"https://read.readwise.io/filter/in%3Ainbox%20AND%20category%3Aemail" },
   { id:"deepstash", title:"Deepstash", color:"#2f7d5c", grad:"#1b4d38", sub:"App" },
   { id:"podcast", title:"Podcast / video", color:"#4a5568", grad:"#2a313d", sub:"Informative" },
   { id:"bible", title:"Bible", color:"#9a7b3c", grad:"#5e4a22", sub:"Daily reading" },
@@ -52,8 +54,8 @@ const srcSub = s => s.id === "longform" ? `${S.lib?.longform.count ?? "–"} in 
 function selected() {
   const s = S.sel; if (!s || !S.lib) return null;
   if (s.kind === "book") { const b = S.lib.books.find(x => x.id === s.id); return b && { title:b.title, by:b.author, img:b.cover, url:b.readerUrl, book:true }; }
-  if (s.kind === "doc") { const d = S.lib[s.src].items.find(x => x.id === s.id); return d && { title:d.title, by:d.site || d.author, img:d.image, url:d.url, square:true }; }
-  const src = SOURCES.find(x => x.id === s.id); return { title:src.title, by:srcSub(src), url:null };
+  // Long-form e Newsletters: si leggono più documenti per sessione, "Start" apre il filtro di Reader
+  const src = SOURCES.find(x => x.id === s.id); return { title:src.title, by:srcSub(src), url:src.url || null, start:true };
 }
 const cover = (b, cls = "") => b.cover ? `<img loading="lazy" src="${esc(b.cover)}" alt="" class="${cls}">` : `<div class="noc ${cls}">${esc(b.title)}</div>`;
 
@@ -81,10 +83,10 @@ function sourcePage(id) {
       <button class="bk" data-act="home" aria-label="Back">${ICON.back}</button>
       <div class="art" style="background:linear-gradient(160deg, ${src.color}cc, ${src.grad})">${src.title.replace("-", "-<br>")}</div>
       <h1>${src.title}</h1><div class="s">${list ? `${list.count} to read · Reader` : ""}</div></div>
-    ${items.map(d => `<button class="ep ${S.sel?.kind === "doc" && S.sel.id === d.id ? "on" : ""}" data-doc="${esc(d.id)}">
+    ${items.map(d => `<div class="ep">
         ${d.image ? `<img loading="lazy" src="${esc(d.image)}" alt="">` : `<div class="ph">${esc((d.site || d.author || "?")[0])}</div>`}
         <div><div class="d">${esc(d.site || d.author || "")}</div><div class="t clamp2">${esc(d.title)}</div>
-        <div class="m">${d.minutes ? `${d.minutes} min read` : ""}${d.author && d.site ? ` · ${esc(d.author)}` : ""}</div></div></button>`).join("")}
+        <div class="m">${d.minutes ? `${d.minutes} min read` : ""}${d.author && d.site ? ` · ${esc(d.author)}` : ""}</div></div></div>`).join("")}
     ${list && list.items.length > S.shown ? `<button class="more" data-act="more">Show more</button>` : ""}`;
 }
 
@@ -92,7 +94,7 @@ function bottom() {
   const it = selected(); if (!it) return "";
   return `<div class="bottom"><div class="in">${it.img ? `<img src="${esc(it.img)}" alt="" class="${it.square ? "sq" : ""}">` : ""}
     <div class="t clamp2">${esc(it.title)}<small>${esc(it.by || "")}</small></div>
-    ${it.url ? `<a class="go" href="${esc(it.url)}">Open</a>` : ""}</div></div>`;
+    ${it.url ? `<a class="go" href="${esc(it.url)}">${it.start ? "Start" : "Open"}</a>` : ""}</div></div>`;
 }
 
 function render() {
@@ -119,11 +121,11 @@ document.addEventListener("click", e => {
   if (b.dataset.act === "home") { S.view = "home"; S.sel = null; render(); return window.scrollTo(0, 0); }
   if (b.dataset.act === "more") { S.shown += PAGE; return render(); }
   if (b.dataset.book) { S.sel = { kind:"book", id:b.dataset.book }; return render(); }
-  if (b.dataset.doc) { S.sel = { kind:"doc", src:S.view, id:b.dataset.doc }; return render(); }
   if (b.dataset.src) {
     const id = b.dataset.src;
-    if (id === "longform" || id === "newsletters") { S.view = id; S.sel = null; S.shown = PAGE; render(); return window.scrollTo(0, 0); }
-    S.sel = { kind:"src", id }; return render();
+    S.sel = { kind:"src", id };
+    if (id === "longform" || id === "newsletters") { S.view = id; S.shown = PAGE; render(); return window.scrollTo(0, 0); }
+    return render();
   }
 });
 
