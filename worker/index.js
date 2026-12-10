@@ -205,12 +205,13 @@ async function spPlaylists(env, refresh) {
   return out;
 }
 
-// avvia la playlist sul dispositivo attivo, altrimenti sul primo disponibile (prima il telefono)
-async function spPlay(env, uri) {
+// avvia la playlist: prima un dispositivo dello stesso tipo di quello in uso, poi quello attivo, il telefono, il computer
+async function spPlay(env, uri, type) {
   const r = await spCall(env, "/me/player/devices");
   if (!r) return { ok: false, reason: "not_connected" };
   const devices = (await r.json()).devices || [];
-  const rank = d => d.is_active ? 0 : d.type === "Smartphone" ? 1 : d.type === "Computer" ? 2 : 3;
+  const base = d => d.is_active ? 0 : d.type === "Smartphone" ? 1 : d.type === "Computer" ? 2 : 3;
+  const rank = d => (d.type === type ? 0 : 4) + base(d);
   const dev = devices.filter(d => !d.is_restricted).sort((a, b) => rank(a) - rank(b))[0];
   if (!dev) return { ok: false, reason: "no_device" };
   const p = await spCall(env, `/me/player/play?device_id=${dev.id}`, { method: "PUT", body: JSON.stringify({ context_uri: uri }) });
@@ -248,7 +249,7 @@ async function api(request, env, url) {
       if (body) { await env.KV.put("sp_selection", JSON.stringify(body.ids || [])); return json(env, { ok: true }); }
       return json(env, await env.KV.get("sp_selection", "json") || []);
     case "/api/spotify/play":
-      return json(env, await spPlay(env, body.uri));
+      return json(env, await spPlay(env, body.uri, body.type));
     case "/api/push/subscribe": {
       const subs = (await env.KV.get("push_subs", "json") || []).filter(x => x.endpoint !== body.endpoint);
       subs.push({ endpoint: body.endpoint });

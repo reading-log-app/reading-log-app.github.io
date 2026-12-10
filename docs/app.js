@@ -310,13 +310,17 @@ function openSetup(pick) {
   go("setup");
 }
 
+// tipo di dispositivo con i nomi di Spotify (l'iPad si presenta come Mac, ma ha il touch)
+const deviceType = () => /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "Smartphone"
+  : /iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "Tablet" : "Computer";
+
 function startSession() {
   const it = pickInfo(S.pick), st = S.setup, now = Date.now();
   const music = st.pl ? st.pl.name : st.other ? (st.otherText.trim() || SILENCE) : st.music;
   S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book,
     minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000,
     pl: st.pl ? { uri:st.pl.uri, url:st.pl.url } : null, spotify: st.pl ? "pending" : null };
-  if (st.pl) call("/api/spotify/play", { uri: st.pl.uri }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
+  if (st.pl) call("/api/spotify/play", { uri: st.pl.uri, type: deviceType() }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
     if (!S.run) return;
     S.run.spotify = d.ok ? "ok" : d.reason || "error"; S.run.device = d.device;
     store.set("rl_session", JSON.stringify(S.run)); if (S.view === "session") render();
