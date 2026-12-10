@@ -197,7 +197,8 @@ function setupPage() {
       ${S.sp?.connected && !shownPlaylists().length ? `<button class="note" data-act="sp-pick">Choose the Spotify playlists to show here</button>` : ""}
       ${S.sp?.connected && shownPlaylists().length ? `<div class="lbl">Spotify playlists <button class="mini txt" data-act="sp-pick">Edit</button></div>
         <div class="pls">${shownPlaylists().map(p => `<button class="pl ${st.pl?.id === p.id ? "on" : ""}" data-pl="${esc(p.id)}">
-          ${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : `<div class="ph"></div>`}<span class="clamp2">${esc(p.name)}</span></button>`).join("")}</div>` : ""}
+          ${p.image ? `<img loading="lazy" src="${esc(p.image)}" alt="">` : `<div class="ph"></div>`}<span class="clamp2">${esc(p.name)}</span></button>`).join("")}</div>
+        <div class="note off">Open Spotify on this device before you start, so the music plays here.</div>` : ""}
       ${!S.sp?.connected ? `<button class="note" data-act="sp-login">Connect Spotify to pick a playlist</button>` : ""}
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
