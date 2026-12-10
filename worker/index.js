@@ -80,10 +80,11 @@ async function literalReading(env) {
 async function literalGoals(env) {
   const cached = await env.KV.get("literal_goals", "json");
   if (cached) return cached;
-  const q = "{myGoalParticipations(limit:20,offset:0){progress goal{name target startDate endDate} books{createdAt book{id title authors{name} cover}}}}";
+  const q = "{myGoalParticipations(limit:20,offset:0){progress profile{handle} goal{name slug target startDate endDate} books{createdAt book{id title authors{name} cover}}}}";
   const out = (await literalQuery(env, q)).myGoalParticipations.map(g => ({
     name: g.goal.name, target: g.goal.target, progress: g.progress,
     start: g.goal.startDate, end: g.goal.endDate,
+    url: `https://literal.club/${g.profile.handle}/goal/${g.goal.slug}`,
     books: g.books.map(x => ({ id: x.book.id, title: x.book.title, author: x.book.authors?.map(a => a.name).join(", ") || "", cover: x.book.cover, at: x.createdAt })),
   })).sort((a, b) => b.start.localeCompare(a.start));
   await env.KV.put("literal_goals", JSON.stringify(out), { expirationTtl: 3600 });

@@ -316,31 +316,70 @@ function statMonths() {
   }
   return out; // dal più recente
 }
+// colore di una voce del log: le voci fisse hanno il colore della loro tessera, i libri una tinta dal titolo
+const BOOK_HUES = ["#6b5b95", "#c2562e", "#2f7d5c", "#2f5fd0", "#9a7b3c", "#b23a5b", "#3a8fa3", "#7a6a2e"];
+function labelColor(label) {
+  const src = SOURCES.find(x => x.label && (label === x.label || label.startsWith(x.label + " ")));
+  if (src) return src.color;
+  let h = 0; for (const c of label) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return BOOK_HUES[h % BOOK_HUES.length];
+}
+const fmtMin = m => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`;
+const sumMin = list => list.reduce((n, x) => n + (+x.minutes || 0), 0);
+
 function statsPage() {
   const st = S.stats, months = statMonths(), i = months.indexOf(st.month);
   const list = S.sessions.filter(x => x.date >= st.from && x.date <= st.to);
-  const minutes = list.reduce((n, x) => n + (+x.minutes || 0), 0);
+  const minutes = sumMin(list);
   const days = new Set(list.map(x => x.date)).size;
   const per = {}; list.forEach(x => per[x.label] = (per[x.label] || 0) + (+x.minutes || 0));
   const titles = Object.entries(per).sort((a, b) => b[1] - a[1]);
   const span = st.month && st.month === ymOf(new Date()) ? dayCount(st.from, lastDay(st.month)) : dayCount(st.from, st.to);
-  const row = (k, v) => `<div class="srow"><span>${k}</span><b>${v}</b></div>`;
+  const finished = list.filter(x => x.finished);
+  const card = (emoji, k, v, color, sub = "") => `<div class="scard" style="--c:${color}"><div class="se">${emoji}</div><div class="sv">${v}</div><div class="sk">${k}</div>${sub ? `<div class="ss">${sub}</div>` : ""}</div>`;
+
+  // minuti per giorno del periodo (fino a 62 giorni; oltre, per mese)
+  let chart = "";
+  const nDays = dayCount(st.from, st.to);
+  if (list.length && nDays <= 62) {
+    const byDay = {}; list.forEach(x => (byDay[x.date] = byDay[x.date] || []).push(x));
+    const max = Math.max(...Object.values(byDay).map(sumMin));
+    const cols = [];
+    for (let d = new Date(st.from + "T12:00"), k = 0; k < nDays; k++, d.setDate(d.getDate() + 1)) {
+      const day = iso(d), xs = byDay[day] || [];
+      const segs = xs.map(x => `<i style="height:${(+x.minutes || 0) / max * 100}%;background:${labelColor(x.label)}"></i>`).join("");
+      cols.push(`<div class="dc" title="${shortDate(day)} · ${sumMin(xs)} min">${segs}</div>`);
+    }
+    chart = `<div class="lbl">📊 Minutes per day <small>max ${fmtMin(max)}</small></div>
+      <div class="chart days" style="--n:${nDays}">${cols.join("")}</div>
+      <div class="axis"><span>${shortDate(st.from)}</span><span>${shortDate(st.to)}</span></div>`;
+  }
+
+  // ultimi 12 mesi, il mese scelto evidenziato; si tocca una barra per andarci
+  const last = months.slice(0, 12).reverse();
+  const mins = last.map(m => sumMin(S.sessions.filter(x => x.date.startsWith(m))));
+  const mmax = Math.max(1, ...mins);
+  const year = `<div class="lbl">📅 Month by month</div>
+    <div class="chart months">${last.map((m, k) => `<button class="mc ${m === st.month ? "on" : ""}" data-month="${m}"><span class="mv">${mins[k] ? Math.round(mins[k] / 60) + "h" : ""}</span><i style="height:${mins[k] / mmax * 100}%"></i><span class="ml">${new Date(m + "-15T12:00").toLocaleDateString("en-GB", { month:"narrow" })}</span></button>`).join("")}</div>`;
+
   return `
-    <div class="page">${backBtn()}<h1 class="big">Stats</h1>
+    <div class="page stats">${backBtn()}<h1 class="big">📈 Stats</h1>
       <div class="mnav">
         <button class="mini" data-act="m-prev" ${st.month && i < months.length - 1 ? "" : "disabled"} aria-label="Previous month">${ICON.back}</button>
         <b>${st.month ? monthName(st.month) : `${shortDate(st.from)} – ${shortDate(st.to)}`}</b>
         <button class="mini nx" data-act="m-next" ${st.month && i > 0 ? "" : "disabled"} aria-label="Next month">${ICON.back}</button></div>
       <div class="chips mlist">${months.map(m => `<button class="chip ${m === st.month ? "on" : ""}" data-month="${m}">${new Date(m + "-15T12:00").toLocaleDateString("en-GB", { month:"short", year:"2-digit" })}</button>`).join("")}</div>
-      <div class="lbl">Dates</div>
       <div class="row2 dates"><input class="field" type="date" id="stFrom" value="${st.from}" max="${iso(new Date())}"><input class="field" type="date" id="stTo" value="${st.to}" max="${iso(new Date())}"></div>
-      <div class="sbox">
-        ${row("Days logged", days)}
-        ${row("Total minutes", minutes)}
-        ${row("Daily average", `${Math.round(minutes / span)} min`)}
-        ${row("Titles logged", titles.length)}
-        ${row("Books finished", list.filter(x => x.finished).length)}</div>
-      ${titles.length ? `<div class="lbl">By title</div><div class="sbox">${titles.map(([t, m]) => row(esc(t), `${m} min`)).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
+      <div class="scards">
+        ${card("⌛", "Total time", fmtMin(minutes), "#6b5b95", `${minutes} minutes`)}
+        ${card("🗓️", "Days logged", days, "#2f7d5c", `of ${span}`)}
+        ${card("🧮", "Daily average", `${Math.round(minutes / span)} min`, "#2f5fd0")}
+        ${card("📖", "Titles logged", titles.length, "#c2562e")}
+        ${card("📚", "Books finished", finished.length, "#9a7b3c", finished.map(x => esc(x.label)).join(" · "))}
+        ${card("⏱️", "Sessions", list.length, "#3a8fa3", list.length ? `${Math.round(minutes / list.length)} min each` : "")}</div>
+      ${chart}
+      ${titles.length ? `<div class="lbl">📖 By title</div><div class="tbars">${titles.map(([t, m]) => `<div class="tb"><div class="tt"><span>${esc(t)}</span><b>${fmtMin(m)}</b></div><div class="tr"><i style="width:${m / titles[0][1] * 100}%;background:${labelColor(t)}"></i></div></div>`).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
+      ${year}
     </div>`;
 }
 function openStats() { S.stats = monthRange(ymOf(new Date())); go("stats"); }
@@ -365,7 +404,7 @@ function challengePage() {
   const goals = S.goals;
   if (!goals) return `<div class="page">${backBtn()}<h1 class="big">Challenge</h1><div class="hint">Loading from Literal…</div></div>`;
   const now = Date.now();
-  return `<div class="page">${backBtn()}<h1 class="big">Challenge</h1><div class="by">Reading goals on Literal</div></div>` + goals.map(g => {
+  return `<div class="page">${backBtn()}<h1 class="big">Challenge</h1><div class="by">Reading goals on Literal</div>${goals[0]?.url ? `<a class="cta" href="${esc(goals[0].url)}" target="_blank" rel="noopener">Open on Literal</a>` : ""}</div>` + goals.map(g => {
     const left = Math.ceil((new Date(g.end) - now) / 864e5), done = g.progress >= g.target;
     const year = new Date(new Date(g.start).getTime() + 864e5).getFullYear();
     return `<div class="goal"><div class="gy">${year}</div><div class="gn"><b>${g.progress}</b> / ${g.target} books</div>
