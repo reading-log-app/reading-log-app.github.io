@@ -60,16 +60,34 @@ async function literalLogin(env) {
 }
 
 // token e profileId restano in KV; se il token scade si rifà il login una volta
-async function literalReading(env) {
-  const q = "query($p:String!){booksByReadingStateAndProfile(limit:100,offset:0,readingStatus:IS_READING,profileId:$p){id title authors{name} cover}}";
+async function literalQuery(env, q, vars = {}) {
   let auth = await env.KV.get("literal_auth", "json") || await literalLogin(env);
-  let d = await literalCall(q, { p: auth.profileId }, auth.token);
+  let d = await literalCall(q, { ...vars, p: auth.profileId }, auth.token);
   if (d.errors) {
     auth = await literalLogin(env);
-    d = await literalCall(q, { p: auth.profileId }, auth.token);
+    d = await literalCall(q, { ...vars, p: auth.profileId }, auth.token);
     if (d.errors) throw new Error("Literal query failed");
   }
-  return d.data.booksByReadingStateAndProfile;
+  return d.data;
+}
+
+async function literalReading(env) {
+  const q = "query($p:String!){booksByReadingStateAndProfile(limit:100,offset:0,readingStatus:IS_READING,profileId:$p){id title authors{name} cover}}";
+  return (await literalQuery(env, q)).booksByReadingStateAndProfile;
+}
+
+// reading goal di Literal (la "challenge" annuale), dal più recente, con i libri contati
+async function literalGoals(env) {
+  const cached = await env.KV.get("literal_goals", "json");
+  if (cached) return cached;
+  const q = "{myGoalParticipations(limit:20,offset:0){progress goal{name target startDate endDate} books{createdAt book{id title authors{name} cover}}}}";
+  const out = (await literalQuery(env, q)).myGoalParticipations.map(g => ({
+    name: g.goal.name, target: g.goal.target, progress: g.progress,
+    start: g.goal.startDate, end: g.goal.endDate,
+    books: g.books.map(x => ({ id: x.book.id, title: x.book.title, author: x.book.authors?.map(a => a.name).join(", ") || "", cover: x.book.cover, at: x.createdAt })),
+  })).sort((a, b) => b.start.localeCompare(a.start));
+  await env.KV.put("literal_goals", JSON.stringify(out), { expirationTtl: 3600 });
+  return out;
 }
 
 // ---------- abbinamento Literal <-> Reader ----------
@@ -113,7 +131,7 @@ async function library(env) {
 // ---------- sessioni ----------
 // KV "sessions": tutte le righe del log come oggetti (le vecchie importate una volta dal vault),
 // servono per Continue Reading e per i suggerimenti. KV "pending": sessione in corso, per la notifica.
-const MAX_SESSIONS = 1000;
+const MAX_SESSIONS = 5000;
 
 // ---------- Web Push (VAPID, senza payload: il testo lo mette il service worker) ----------
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -237,6 +255,8 @@ async function api(request, env, url) {
       await env.KV.delete("pending");
       return json(env, { ok: true });
     }
+    case "/api/literal/goals":
+      return json(env, await literalGoals(env));
     case "/api/config":
       return json(env, { vapid: env.VAPID_PUBLIC, vault: env.VAULT });
     case "/api/spotify/login":

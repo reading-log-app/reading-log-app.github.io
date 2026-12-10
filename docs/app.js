@@ -40,7 +40,7 @@ const ICON = {
 const KEY = store.get("rl_key");
 
 // ---------- state ----------
-// view: home | books | longform | newsletters | setup | session | finish
+// view: home | books | longform | newsletters | setup | pick | session | finish | stats | challenge
 const S = {
   lib: json("rl_library"), sessions: json("rl_sessions") || [], config: json("rl_config"),
   view: "home", pick: null, setup: null, fin: null, shown: PAGE, loading: false, error: null,
@@ -48,6 +48,8 @@ const S = {
   sp: json("rl_spotify"), // { connected, playlists }
   spSel: json("rl_sp_sel") || [], // id delle playlist da mostrare
   picking: null, // copia della selezione mentre si sceglie
+  stats: null, // { from, to, month } periodo della pagina Stats (date ISO; month = "YYYY-MM" se è un mese intero)
+  goals: json("rl_goals"), // challenge di Literal
 };
 
 const call = (path, body) => fetch(API + path, {
@@ -67,6 +69,7 @@ async function load(refresh = false) {
     if (rs.ok) { S.sessions = await rs.json(); store.set("rl_sessions", JSON.stringify(S.sessions)); }
     if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
     loadSpotify(refresh);
+    loadGoals();
   } catch (e) { S.error = e.message || "Could not load your library."; }
   S.loading = false; render();
 }
@@ -149,6 +152,10 @@ function home() {
         <div class="last">${x.minutes} min${x.music && x.music !== SILENCE ? ` · ${esc(x.music)}` : ""}</div></button>`).join("")}</div>` : ""}
     <div class="sec">From Reader &amp; more</div>
     <div class="tiles">${SOURCES.map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
+    <div class="sec">Your reading</div>
+    <div class="tiles">
+      <button class="tile" data-act="stats" style="background:linear-gradient(160deg, #6b5b95, #3f335e)">Stats<small>${monthName(ymOf(new Date()))}</small></button>
+      <button class="tile" data-act="challenge" style="background:linear-gradient(160deg, #b8860b, #6e4f06)">Challenge<small>${S.goals?.[0] ? `${S.goals[0].progress} of ${S.goals[0].target} · ${S.goals[0].end.slice(0, 4)}` : "Literal"}</small></button></div>
     <div class="sec">Currently Reading <small>${lib ? lib.books.length : ""}</small></div>
     <div class="grid">${lib ? lib.books.map(b => `<button data-book="${esc(b.id)}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")
       : Array.from({ length: 9 }, () => `<div><div class="skel" style="aspect-ratio:2/3"></div></div>`).join("")}</div>`;
@@ -286,7 +293,86 @@ function render() {
   }
   const v = S.view;
   app.innerHTML = v === "home" ? home() : LISTS.includes(v) ? listPage(v)
+    : v === "stats" && S.stats ? statsPage() : v === "challenge" ? challengePage()
     : v === "setup" ? setupPage() : v === "pick" && S.picking ? pickPage() : v === "session" && S.run ? sessionPage() : v === "finish" && S.run ? finishPage() : home();
+  if (v === "stats") { const on = app.querySelector(".mlist .on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2; }
+}
+
+// ---------- stats ----------
+// stessi numeri del blocco dataviewjs in logs/reading-log.md; per un mese intero la media
+// giornaliera divide per i giorni del mese (come in Obsidian), per un periodo libero per i suoi giorni
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const ymOf = d => iso(d).slice(0, 7);
+const monthName = ym => new Date(ym + "-15T12:00").toLocaleDateString("en-GB", { month:"long", year:"numeric" });
+const lastDay = ym => iso(new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0));
+const monthRange = ym => ({ month: ym, from: ym + "-01", to: lastDay(ym) });
+const dayCount = (a, b) => Math.round((new Date(b + "T12:00") - new Date(a + "T12:00")) / 864e5) + 1;
+function statMonths() {
+  const first = S.sessions.reduce((m, x) => x.date < m ? x.date : m, iso(new Date())).slice(0, 7);
+  const out = [];
+  for (let ym = ymOf(new Date()); ym >= first; ) {
+    out.push(ym);
+    const d = new Date(ym + "-15T12:00"); d.setMonth(d.getMonth() - 1); ym = ymOf(d);
+  }
+  return out; // dal più recente
+}
+function statsPage() {
+  const st = S.stats, months = statMonths(), i = months.indexOf(st.month);
+  const list = S.sessions.filter(x => x.date >= st.from && x.date <= st.to);
+  const minutes = list.reduce((n, x) => n + (+x.minutes || 0), 0);
+  const days = new Set(list.map(x => x.date)).size;
+  const per = {}; list.forEach(x => per[x.label] = (per[x.label] || 0) + (+x.minutes || 0));
+  const titles = Object.entries(per).sort((a, b) => b[1] - a[1]);
+  const span = st.month && st.month === ymOf(new Date()) ? dayCount(st.from, lastDay(st.month)) : dayCount(st.from, st.to);
+  const row = (k, v) => `<div class="srow"><span>${k}</span><b>${v}</b></div>`;
+  return `
+    <div class="page">${backBtn()}<h1 class="big">Stats</h1>
+      <div class="mnav">
+        <button class="mini" data-act="m-prev" ${st.month && i < months.length - 1 ? "" : "disabled"} aria-label="Previous month">${ICON.back}</button>
+        <b>${st.month ? monthName(st.month) : `${shortDate(st.from)} – ${shortDate(st.to)}`}</b>
+        <button class="mini nx" data-act="m-next" ${st.month && i > 0 ? "" : "disabled"} aria-label="Next month">${ICON.back}</button></div>
+      <div class="chips mlist">${months.map(m => `<button class="chip ${m === st.month ? "on" : ""}" data-month="${m}">${new Date(m + "-15T12:00").toLocaleDateString("en-GB", { month:"short", year:"2-digit" })}</button>`).join("")}</div>
+      <div class="lbl">Dates</div>
+      <div class="row2 dates"><input class="field" type="date" id="stFrom" value="${st.from}" max="${iso(new Date())}"><input class="field" type="date" id="stTo" value="${st.to}" max="${iso(new Date())}"></div>
+      <div class="sbox">
+        ${row("Days logged", days)}
+        ${row("Total minutes", minutes)}
+        ${row("Daily average", `${Math.round(minutes / span)} min`)}
+        ${row("Titles logged", titles.length)}
+        ${row("Books finished", list.filter(x => x.finished).length)}</div>
+      ${titles.length ? `<div class="lbl">By title</div><div class="sbox">${titles.map(([t, m]) => row(esc(t), `${m} min`)).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
+    </div>`;
+}
+function openStats() { S.stats = monthRange(ymOf(new Date())); go("stats"); }
+// se una data scavalca l'altra, l'altra la segue
+function setStats(from, to, moved) {
+  if (!from || !to) return;
+  if (from > to) moved === "from" ? to = from : from = to;
+  const ym = from.slice(0, 7);
+  S.stats = from === ym + "-01" && to === lastDay(ym) ? monthRange(ym) : { month: null, from, to };
+  render();
+}
+
+// ---------- challenge di Literal ----------
+async function loadGoals() {
+  try {
+    const r = await call("/api/literal/goals");
+    if (r.ok) { S.goals = await r.json(); store.set("rl_goals", JSON.stringify(S.goals)); }
+  } catch {}
+  if (S.view === "challenge" || S.view === "home") render();
+}
+function challengePage() {
+  const goals = S.goals;
+  if (!goals) return `<div class="page">${backBtn()}<h1 class="big">Challenge</h1><div class="hint">Loading from Literal…</div></div>`;
+  const now = Date.now();
+  return `<div class="page">${backBtn()}<h1 class="big">Challenge</h1><div class="by">Reading goals on Literal</div></div>` + goals.map(g => {
+    const left = Math.ceil((new Date(g.end) - now) / 864e5), done = g.progress >= g.target;
+    const year = new Date(new Date(g.start).getTime() + 864e5).getFullYear();
+    return `<div class="goal"><div class="gy">${year}</div><div class="gn"><b>${g.progress}</b> / ${g.target} books</div>
+      <div class="bar"><i style="width:${Math.min(100, g.progress / g.target * 100)}%"></i></div>
+      <div class="hint">${done ? "Completed" : left > 0 ? `${g.target - g.progress} to go · ${left} days left` : `${g.target - g.progress} short`}</div></div>
+      <div class="grid">${[...g.books].sort((a, b) => b.at.localeCompare(a.at)).map(b => `<div>${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div>`).join("")}</div>`;
+  }).join("");
 }
 
 // ---------- navigation ----------
@@ -393,6 +479,14 @@ document.addEventListener("click", e => {
   if (act === "refresh") return load(true);
   if (act === "back") return history.state?.view ? history.back() : goHome();
   if (act === "home") return goHome();
+  if (act === "stats") return openStats();
+  if (act === "challenge") { go("challenge"); return loadGoals(); }
+  if (act === "m-prev" || act === "m-next") {
+    const ms = statMonths(), j = ms.indexOf(S.stats.month) + (act === "m-prev" ? 1 : -1);
+    if (ms[j]) { S.stats = monthRange(ms[j]); render(); }
+    return;
+  }
+  if (b.dataset.month) { S.stats = monthRange(b.dataset.month); return render(); }
   if (act === "more") { S.shown += PAGE; return render(); }
   if (act === "session") { S.view = S.run && Date.now() >= S.run.endAt ? "finish" : "session"; if (S.view === "finish") return openFinish(false); return render(); }
   if (act === "notify") return pushSubscribe(true);
@@ -442,7 +536,10 @@ document.addEventListener("input", e => {
   if (t.id === "finDone") S.fin.finished = t.checked;
   refreshLine();
 });
-document.addEventListener("change", e => { if (e.target.id === "finDone") { S.fin.finished = e.target.checked; refreshLine(); } });
+document.addEventListener("change", e => {
+  if (e.target.id === "stFrom") return setStats(e.target.value, S.stats.to, "from");
+  if (e.target.id === "stTo") return setStats(S.stats.from, e.target.value, "to");
+  if (e.target.id === "finDone") { S.fin.finished = e.target.checked; refreshLine(); } });
 
 // sessione in corso: all'apertura, al ritorno nell'app e ogni 20 secondi si controlla se il tempo è finito
 // (iOS sospende i timer in background, i minuti si contano dagli orari salvati)
