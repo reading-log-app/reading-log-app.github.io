@@ -4,6 +4,8 @@
 // https://reading-log-app.github.io/#key=... e resta nel localStorage del dispositivo.
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
+// versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
+const VERSION = "2026.12.10c";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -142,7 +144,7 @@ function home() {
   const lib = S.lib, recent = lib ? recentBooks() : [];
   const run = S.run;
   return `
-    <header class="head"><div><h1>Reading Log</h1><div class="sub">${today()}</div></div>
+    <header class="head"><div><h1>Reading Log</h1><div class="sub">v${VERSION} · ${today()}</div></div>
       <button class="refresh ${S.loading ? "spin" : ""}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
     ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     ${run ? `<button class="now" data-act="session"><span>Reading now</span><b class="clamp2">${esc(run.title)}</b><small>Until ${hhmm(run.endAt)}</small></button>` : ""}
