@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15";
+const VERSION = "2026.12.15b";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -57,6 +57,8 @@ const S = {
   spSel: json("rl_sp_sel") || [], // id delle playlist da mostrare
   picking: null, // copia della selezione mentre si sceglie
   stats: null, // { from, to, month } periodo della pagina Stats (date ISO; month = "YYYY-MM" se è un mese intero)
+  custom: false, // in Stats si vedono le date Da/A
+  undo: null, // sessione appena annullata, recuperabile per qualche secondo: { run, fin, view, timer }
   goals: json("rl_goals"), // challenge di Literal
 };
 
@@ -78,7 +80,11 @@ async function load(refresh = false) {
     if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
     loadSpotify(refresh);
     loadGoals();
-  } catch (e) { S.error = e.message || "Could not load your library."; }
+  } catch (e) {
+    // fetch fallisce con TypeError quando manca la rete
+    S.error = e instanceof TypeError ? (S.lib ? "Offline: showing what's saved on this device." : "Offline, and nothing is saved on this device yet.")
+      : e.message || "Could not load your library.";
+  }
   S.loading = false; render();
 }
 
@@ -159,16 +165,17 @@ function home() {
         <div class="in">${cover(b)}<div><div class="k">Last read · ${shortDate(x.date)}</div><div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></div>
         <div class="last">${x.minutes} min${x.music && x.music !== SILENCE ? ` · ${esc(x.music)}` : ""}</div></button>`).join("")}</div>` : ""}
     <div class="sec">From Reader &amp; more</div>
-    <div class="tiles">${SOURCES.map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
+    <div class="tiles">${SOURCES.filter(s => s.id !== "books").map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
     <div class="sec">Read online</div>
     <div class="sites">${SITES.map(x => `<a href="${x.url}" target="_blank" rel="noopener"><img src="${x.icon}" alt=""><span>${x.title}</span></a>`).join("")}</div>
     <div class="sec">Your reading</div>
     <div class="tiles">
       <button class="tile" data-act="stats" style="background:linear-gradient(160deg, #6b5b95, #3f335e)">Stats<small>${monthName(ymOf(new Date()))}</small></button>
-      <button class="tile" data-act="challenge" style="background:linear-gradient(160deg, #b8860b, #6e4f06)">Challenge<small>${S.goals?.[0] ? `${S.goals[0].progress} of ${S.goals[0].target} · ${S.goals[0].end.slice(0, 4)}` : "Literal"}</small></button></div>
+      <button class="tile" data-act="challenge" style="background:linear-gradient(160deg, #94690c, #523a04)">Challenge<small>${S.goals?.[0] ? `${S.goals[0].progress} of ${S.goals[0].target} · ${S.goals[0].end.slice(0, 4)}` : "Literal"}</small></button></div>
     <div class="sec">Currently Reading <small>${lib ? lib.books.length : ""}</small></div>
     <div class="grid">${lib ? lib.books.map(b => `<button data-book="${esc(b.id)}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")
-      : Array.from({ length: 9 }, () => `<div><div class="skel" style="aspect-ratio:2/3"></div></div>`).join("")}</div>`;
+      : Array.from({ length: 9 }, () => `<div><div class="skel" style="aspect-ratio:2/3"></div></div>`).join("")}</div>
+    ${S.undo ? `<div class="toast"><span>Session discarded</span><button data-act="undo">Undo</button></div>` : ""}`;
 }
 
 function listPage(id) {
@@ -220,8 +227,8 @@ function setupPage() {
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
-      ${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
-      <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div>
+      <div class="dock">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
+        <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div></div>
     </div>`;
 }
 
@@ -305,7 +312,6 @@ function render() {
   app.innerHTML = v === "home" ? home() : LISTS.includes(v) ? listPage(v)
     : v === "stats" && S.stats ? statsPage() : v === "challenge" ? challengePage()
     : v === "setup" ? setupPage() : v === "pick" && S.picking ? pickPage() : v === "session" && S.run ? sessionPage() : v === "finish" && S.run ? finishPage() : home();
-  if (v === "stats") { const on = app.querySelector(".mlist .on"); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2; }
 }
 
 // ---------- stats ----------
@@ -360,7 +366,7 @@ function statsPage() {
       const segs = xs.map(x => `<i style="height:${(+x.minutes || 0) / max * 100}%;background:${labelColor(x.label)}"></i>`).join("");
       cols.push(`<div class="dc" title="${shortDate(day)} · ${sumMin(xs)} min">${segs}</div>`);
     }
-    chart = `<div class="lbl">📊 Minutes per day <small>max ${fmtMin(max)}</small></div>
+    chart = `<div class="lbl">Minutes per day <small>max ${fmtMin(max)}</small></div>
       <div class="chart days" style="--n:${nDays}">${cols.join("")}</div>
       <div class="axis"><span>${shortDate(st.from)}</span><span>${shortDate(st.to)}</span></div>`;
   }
@@ -369,17 +375,17 @@ function statsPage() {
   const last = months.slice(0, 12).reverse();
   const mins = last.map(m => sumMin(S.sessions.filter(x => x.date.startsWith(m))));
   const mmax = Math.max(1, ...mins);
-  const year = `<div class="lbl">📅 Month by month</div>
+  const year = `<div class="lbl">Month by month</div>
     <div class="chart months">${last.map((m, k) => `<button class="mc ${m === st.month ? "on" : ""}" data-month="${m}"><span class="mv">${mins[k] ? Math.round(mins[k] / 60) + "h" : ""}</span><i style="height:${mins[k] / mmax * 100}%"></i><span class="ml">${new Date(m + "-15T12:00").toLocaleDateString("en-GB", { month:"narrow" })}</span></button>`).join("")}</div>`;
 
   return `
-    <div class="page stats">${backBtn()}<h1 class="big">📈 Stats</h1>
+    <div class="page stats">${backBtn()}<h1 class="big">Stats</h1>
       <div class="mnav">
         <button class="mini" data-act="m-prev" ${st.month && i < months.length - 1 ? "" : "disabled"} aria-label="Previous month">${ICON.back}</button>
         <b>${st.month ? monthName(st.month) : `${shortDate(st.from)} – ${shortDate(st.to)}`}</b>
         <button class="mini nx" data-act="m-next" ${st.month && i > 0 ? "" : "disabled"} aria-label="Next month">${ICON.back}</button></div>
-      <div class="chips mlist">${months.map(m => `<button class="chip ${m === st.month ? "on" : ""}" data-month="${m}">${new Date(m + "-15T12:00").toLocaleDateString("en-GB", { month:"short", year:"2-digit" })}</button>`).join("")}</div>
-      <div class="row2 dates"><input class="field" type="date" id="stFrom" value="${st.from}" max="${iso(new Date())}"><input class="field" type="date" id="stTo" value="${st.to}" max="${iso(new Date())}"></div>
+      ${S.custom || !st.month ? `<div class="row2 dates"><input class="field" type="date" id="stFrom" value="${st.from}" max="${iso(new Date())}"><input class="field" type="date" id="stTo" value="${st.to}" max="${iso(new Date())}"></div>`
+        : `<button class="link center-link" data-act="custom">Custom range</button>`}
       <div class="scards">
         ${card("⌛", "Total time", fmtMin(minutes), "#6b5b95", `${minutes} minutes`)}
         ${card("🗓️", "Days logged", days, "#2f7d5c", `of ${span}`)}
@@ -388,11 +394,11 @@ function statsPage() {
         ${card("📚", "Books finished", finished.length, "#9a7b3c", finished.map(x => esc(x.label)).join(" · "))}
         ${card("⏱️", "Sessions", list.length, "#3a8fa3", list.length ? `${Math.round(minutes / list.length)} min each` : "")}</div>
       ${chart}
-      ${titles.length ? `<div class="lbl">📖 By title</div><div class="tbars">${titles.map(([t, m]) => `<div class="tb"><div class="tt"><span>${esc(t)}</span><b>${fmtMin(m)}</b></div><div class="tr"><i style="width:${m / titles[0][1] * 100}%;background:${labelColor(t)}"></i></div></div>`).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
+      ${titles.length ? `<div class="lbl">By title</div><div class="tbars">${titles.map(([t, m]) => `<div class="tb"><div class="tt"><span>${esc(t)}</span><b>${fmtMin(m)}</b></div><div class="tr"><i style="width:${m / titles[0][1] * 100}%;background:${labelColor(t)}"></i></div></div>`).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
       ${year}
     </div>`;
 }
-function openStats() { S.stats = monthRange(ymOf(new Date())); go("stats"); }
+function openStats() { S.stats = monthRange(ymOf(new Date())); S.custom = false; go("stats"); }
 // se una data scavalca l'altra, l'altra la segue
 function setStats(from, to, moved) {
   if (!from || !to) return;
@@ -484,6 +490,22 @@ function endSession(saved) {
   S.run = null; S.fin = null; store.del("rl_session");
 }
 
+// "Cancel session" e "Discard": la sessione si può recuperare per 6 secondi con Undo
+function cancelSession() {
+  if (S.undo) clearTimeout(S.undo.timer);
+  S.undo = { run:S.run, fin:S.fin, view:S.view, timer:setTimeout(() => { S.undo = null; if (S.view === "home") render(); }, 6000) };
+  endSession(false); goHome();
+}
+function undoCancel() {
+  const u = S.undo; if (!u) return;
+  clearTimeout(u.timer); S.undo = null;
+  S.run = u.run; store.set("rl_session", JSON.stringify(S.run));
+  // il Worker riprende la sessione solo se il tempo non è ancora finito (altrimenti il cron manderebbe subito la notifica)
+  if (S.run.endAt > Date.now()) call("/api/session/start", { endAt: S.run.endAt }).catch(() => {});
+  if (u.view === "finish") S.fin = u.fin;
+  S.view = u.view === "finish" ? "finish" : "session"; render(); window.scrollTo(0, 0);
+}
+
 // aggiorna solo riga e link mentre si scrive, senza ridisegnare (il campo perderebbe il focus)
 function refreshLine() {
   const line = logLine(S.fin), el = document.getElementById("finLine"), a = document.getElementById("finSave");
@@ -535,7 +557,9 @@ document.addEventListener("click", e => {
     if (ms[j]) { S.stats = monthRange(ms[j]); render(); }
     return;
   }
-  if (b.dataset.month) { S.stats = monthRange(b.dataset.month); return render(); }
+  if (b.dataset.month) { S.stats = monthRange(b.dataset.month); S.custom = false; return render(); }
+  if (act === "custom") { S.custom = true; return render(); }
+  if (act === "undo") return undoCancel();
   if (act === "more") { S.shown += PAGE; return render(); }
   if (act === "session") { S.view = S.run && Date.now() >= S.run.endAt ? "finish" : "session"; if (S.view === "finish") return openFinish(false); return render(); }
   if (act === "notify") return pushSubscribe(true);
@@ -551,7 +575,7 @@ document.addEventListener("click", e => {
   if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
   if (act === "finish") return openFinish(true);
   if (act === "keep") { S.view = "session"; return render(); }
-  if (act === "cancel") { endSession(false); return goHome(); }
+  if (act === "cancel") return cancelSession();
   if (act === "save") { endSession(true); return setTimeout(goHome, 300); }
   if (b.dataset.min) { S.setup.minutes = +b.dataset.min; return render(); }
   if (b.dataset.music) { S.setup.music = b.dataset.music; S.setup.other = false; S.setup.pl = null; return render(); }
