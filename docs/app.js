@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15c";
+const VERSION = "2026.12.15d";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -18,9 +18,9 @@ const SOURCES = [
 ];
 // i tre siti di Ivana: si aprono nel browser, senza sessione; icone copiate dai siti in docs/sites
 const SITES = [
-  { title:"Anthology", url:"https://anthology-lab.github.io", icon:"sites/anthology.png" },
-  { title:"Soul", url:"https://thesouldevotional.github.io", icon:"sites/soul.png" },
-  { title:"Thinking Capsules", url:"https://thinkingcapsules.github.io", icon:"sites/thinkingcapsules.png" },
+  { title:"Anthology", url:"https://anthology-lab.github.io", icon:"sites/anthology.png", color:"#3a3a3c", grad:"#141414" },
+  { title:"Soul", url:"https://thesouldevotional.github.io", icon:"sites/soul.png", color:"#2a7350", grad:"#164430" },
+  { title:"Thinking Capsules", url:"https://thinkingcapsules.github.io", icon:"sites/thinkingcapsules.png", color:"#2f4f99", grad:"#1a2d5e" },
 ];
 const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pagina elenco
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
@@ -167,7 +167,7 @@ function home() {
     <div class="sec">From Reader &amp; more</div>
     <div class="tiles">${SOURCES.filter(s => s.id !== "books").map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
     <div class="sec">Read online</div>
-    <div class="sites">${SITES.map(x => `<a href="${x.url}" target="_blank" rel="noopener"><img src="${x.icon}" alt=""><span>${x.title}</span></a>`).join("")}</div>
+    <div class="tiles">${SITES.map(x => `<a class="tile site" href="${x.url}" target="_blank" rel="noopener" style="background:linear-gradient(160deg, ${x.color}, ${x.grad})"><span><img src="${x.icon}" alt="">${x.title}</span><small>Open site</small></a>`).join("")}</div>
     <div class="sec">Your reading</div>
     <div class="tiles">
       <button class="tile" data-act="stats" style="background:linear-gradient(160deg, #6b5b95, #3f335e)">Stats<small>${monthName(ymOf(new Date()))}</small></button>
