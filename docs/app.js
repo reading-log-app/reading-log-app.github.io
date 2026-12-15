@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15g";
+const VERSION = "2026.12.15h";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -220,6 +220,9 @@ function setupPage() {
   return `
     <div class="page">${backBtn()}
       ${hero(it)}<h1 class="clamp2">${esc(it.title)}</h1><div class="by">${esc(it.by || "")}</div></div>
+      <div class="lbl">Started</div>
+      <div class="chips"><button class="chip ${st.start ? "" : "on"}" data-act="start-now">Now</button>
+        <input type="time" id="startTime" class="chip time ${st.start ? "on" : ""}" value="${st.start || hhmm(Date.now())}"></div>
       <div class="lbl">Duration</div>
       <div class="chips">${DURATIONS.map(m => `<button class="chip ${st.minutes === m ? "on" : ""}" data-min="${m}">${m} min</button>`).join("")}</div>
       <div class="lbl">Listening</div>
@@ -235,7 +238,7 @@ function setupPage() {
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
       <div class="dock">${it.site ? `<button data-site-start="1" class="cta">Start · open site</button>` : it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
-        <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div></div>
+        <div class="hint">${st.start ? `From ${st.start} · ` : ""}Until ${hhmm(setupStart(st) + st.minutes * 60000)}</div></div>
     </div>`;
 }
 
@@ -259,7 +262,7 @@ function sessionPage() {
   const r = S.run, now = Date.now();
   const done = Math.min(r.minutes, Math.floor((now - r.startAt) / 60000));
   const pct = Math.min(100, (now - r.startAt) / (r.endAt - r.startAt) * 100);
-  const it = r.book ? { book:true, img:r.img, title:r.title } : { src:SOURCES.find(s => s.id === r.pick.id), title:r.title };
+  const it = r.book ? { book:true, img:r.img, title:r.title } : { src:[...SOURCES, ...SITES].find(s => s.id === r.pick.id), title:r.title };
   return `
     <div class="page">
       ${hero(it)}<div class="k">Reading</div><h1 class="clamp2">${esc(r.title)}</h1>
@@ -343,7 +346,7 @@ function statMonths() {
 // colore di una voce del log: le voci fisse hanno il colore della loro tessera, i libri una tinta dal titolo
 const BOOK_HUES = ["#6b5b95", "#c2562e", "#2f7d5c", "#2f5fd0", "#9a7b3c", "#b23a5b", "#3a8fa3", "#7a6a2e"];
 function labelColor(label) {
-  const src = SOURCES.find(x => x.label && (label === x.label || label.startsWith(x.label + " ")));
+  const src = [...SOURCES, ...SITES].find(x => x.label && (label === x.label || label.startsWith(x.label + " ")));
   if (src) return src.color;
   let h = 0; for (const c of label) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return BOOK_HUES[h % BOOK_HUES.length];
@@ -456,7 +459,7 @@ function openSetup(pick) {
   S.pick = pick;
   const it = pickInfo(pick), prev = it && lastFor(it.label);
   const music = prev?.music === AUDIO ? AUDIO : SILENCE;
-  S.setup = { minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "", pl: null };
+  S.setup = { start:null, minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "", pl: null };
   go("setup");
 }
 
@@ -464,20 +467,29 @@ function openSetup(pick) {
 const deviceType = () => /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "Smartphone"
   : /iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "Tablet" : "Computer";
 
+// ora di inizio scelta nella preparazione (sessione partita senza l'app): oggi a quell'ora,
+// ieri se cadrebbe nel futuro (inizio prima di mezzanotte)
+function setupStart(st) {
+  const now = Date.now(); if (!st.start) return now;
+  const [h, m] = st.start.split(":").map(Number), d = new Date(); d.setHours(h, m, 0, 0);
+  return d.getTime() > now + 60000 ? d.getTime() - 86400000 : d.getTime();
+}
+
 function startSession() {
-  const it = pickInfo(S.pick), st = S.setup, now = Date.now();
+  const it = pickInfo(S.pick), st = S.setup, now = setupStart(st), over = now + st.minutes * 60000 <= Date.now();
   const music = st.pl ? st.pl.name : st.other ? (st.otherText.trim() || SILENCE) : st.music;
   S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book, site:it.site,
     minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000,
     pl: st.pl ? { uri:st.pl.uri, url:st.pl.url } : null, spotify: st.pl ? "pending" : null };
-  if (st.pl) call("/api/spotify/play", { uri: st.pl.uri, type: deviceType() }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
+  if (st.pl && !over) call("/api/spotify/play", { uri: st.pl.uri, type: deviceType() }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
     if (!S.run) return;
     S.run.spotify = d.ok ? "ok" : d.reason || "error"; S.run.device = d.device;
     store.set("rl_session", JSON.stringify(S.run)); if (S.view === "session") render();
   });
   store.set("rl_session", JSON.stringify(S.run));
-  call("/api/session/start", { endAt: S.run.endAt }).catch(() => {});
+  if (!over) call("/api/session/start", { endAt: S.run.endAt }).catch(() => {});
   history.replaceState({ view:"session" }, "");
+  if (over) return openFinish(false); // tempo già finito: si passa subito al salvataggio
   S.view = "session"; render(); window.scrollTo(0, 0);
 }
 
@@ -583,6 +595,7 @@ document.addEventListener("click", e => {
     call("/api/spotify/selection", { ids: S.spSel }).catch(() => {});
     return history.back();
   }
+  if (act === "start-now") { S.setup.start = null; return render(); }
   if (act === "other") { S.setup.other = true; S.setup.pl = null; render(); return document.getElementById("otherMusic")?.focus(); }
   if (b.dataset.siteStart) { const url = pickInfo(S.pick).url; startSession(); return openSite(url); } // prima la sessione, poi il sito
   if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
@@ -634,6 +647,7 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => {
   if (e.target.id === "stFrom") return setStats(e.target.value, S.stats.to, "from");
   if (e.target.id === "stTo") return setStats(S.stats.from, e.target.value, "to");
+  if (e.target.id === "startTime") { S.setup.start = e.target.value || null; return render(); }
   if (e.target.id === "finDone") { S.fin.finished = e.target.checked; refreshLine(); } });
 
 // sessione in corso: all'apertura, al ritorno nell'app e ogni 20 secondi si controlla se il tempo è finito

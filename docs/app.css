@@ -223,3 +223,5 @@ a.note { color:inherit; }
 /* Undo dopo "Cancel session" / "Discard" */
 .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(env(safe-area-inset-bottom) + 18px); width:min(420px, calc(100% - 36px)); display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border-radius:14px; background:var(--accent); color:var(--on-accent); font:500 15px -apple-system, system-ui; box-shadow:0 10px 30px -10px rgba(0,0,0,.5); }
 .toast button { font-weight:700; padding:4px 2px; }
+.chip.time { border:0; color:var(--fg); min-width:96px; -webkit-appearance:none; appearance:none; }
+.chip.time.on { color:var(--on-accent); }
