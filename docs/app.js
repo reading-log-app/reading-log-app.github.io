@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15b";
+const VERSION = "2026.12.15c";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
