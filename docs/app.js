@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15e";
+const VERSION = "2026.12.15f";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -16,11 +16,11 @@ const SOURCES = [
   { id:"podcast", title:"Podcast / video", color:"#4a5568", grad:"#2a313d", sub:"Informative", label:"Podcast / Informative video" },
   { id:"bible", title:"Bible", color:"#9a7b3c", grad:"#5e4a22", sub:"Daily reading", label:"Bibbia" },
 ];
-// i tre siti di Ivana: si aprono nel browser, senza sessione; icone copiate dai siti in docs/sites
+// i tre siti di Ivana: passano dalla preparazione come le altre voci, Start apre il sito; icone copiate dai siti in docs/sites
 const SITES = [
-  { title:"Anthology", url:"https://anthology-lab.github.io", icon:"sites/anthology.png", color:"#3a3a3c", grad:"#141414" },
-  { title:"Soul", url:"https://thesouldevotional.github.io", icon:"sites/soul.png", color:"#2a7350", grad:"#164430" },
-  { title:"Thinking Capsules", url:"https://thinkingcapsules.github.io", icon:"sites/thinkingcapsules.png", color:"#2f4f99", grad:"#1a2d5e" },
+  { id:"anthology", label:"Anthology", site:true, title:"Anthology", url:"https://anthology-lab.github.io", icon:"sites/anthology.png", color:"#3a3a3c", grad:"#141414" },
+  { id:"soul", label:"Soul", site:true, title:"Soul", url:"https://thesouldevotional.github.io", icon:"sites/soul.png", color:"#2a7350", grad:"#164430" },
+  { id:"thinkingcapsules", label:"Thinking Capsules", site:true, title:"Thinking Capsules", url:"https://thinkingcapsules.github.io", icon:"sites/thinkingcapsules.png", color:"#2f4f99", grad:"#1a2d5e" },
 ];
 const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pagina elenco
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
@@ -128,8 +128,8 @@ function pickInfo(p) {
     const b = S.lib?.books.find(x => x.id === p.id); if (!b) return null;
     return { title:b.title, by:b.author, img:b.cover, url:b.readerUrl, label:bookLabel(b), book:true };
   }
-  const s = SOURCES.find(x => x.id === p.id);
-  return { title:s.title, by:srcSub(s), url:s.url || null, label:s.label, src:s };
+  const s = SOURCES.find(x => x.id === p.id) || SITES.find(x => x.id === p.id);
+  return { title:s.title, by:s.site ? "Read online" : srcSub(s), url:s.url || null, label:s.label, src:s, site:!!s.site };
 }
 
 function recentBooks() {
@@ -167,7 +167,7 @@ function home() {
     <div class="sec">From Reader &amp; more</div>
     <div class="tiles">${SOURCES.filter(s => s.id !== "books").map(s => `<button class="tile" data-src="${s.id}" style="background:linear-gradient(160deg, ${s.color}, ${s.grad})">${s.title}<small>${esc(srcSub(s) || "")}</small></button>`).join("")}</div>
     <div class="sec">Read online</div>
-    <div class="tiles">${SITES.map(x => `<a class="tile site" href="${x.url}" target="_blank" rel="noopener" style="background:linear-gradient(160deg, ${x.color}, ${x.grad})"><span><img src="${x.icon}" alt="">${x.title}</span><small>Open site</small></a>`).join("")}</div>
+    <div class="tiles">${SITES.map(x => `<button class="tile site" data-src="${x.id}" style="background:linear-gradient(160deg, ${x.color}, ${x.grad})"><span><img src="${x.icon}" alt="">${x.title}</span><small>Read online</small></button>`).join("")}</div>
     <div class="sec">Your reading</div>
     <div class="tiles">
       <button class="tile" data-act="stats" style="background:linear-gradient(160deg, #6b5b95, #3f335e)">Stats<small>${monthName(ymOf(new Date()))}</small></button>
@@ -227,7 +227,7 @@ function setupPage() {
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
-      <div class="dock">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
+      <div class="dock">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open ${it.site ? "site" : "in Reader"}</a>` : `<button ${startAttrs}>Start</button>`}
         <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div></div>
     </div>`;
 }
@@ -262,7 +262,7 @@ function sessionPage() {
       ${r.pl && r.spotify === "pending" ? `<div class="hint">Starting Spotify…</div>` : ""}
       ${r.pl && r.spotify === "ok" ? `<div class="hint">Playing on ${esc(r.device || "Spotify")}</div>` : ""}
       ${r.pl && r.spotify && !["ok", "pending"].includes(r.spotify) ? `<a class="note" href="${esc(r.pl.url)}" target="_blank" rel="noopener">Spotify didn't start (open the Spotify app first). Open the playlist</a>` : ""}
-      ${r.url ? `<a class="cta" href="${esc(r.url)}" target="_blank" rel="noopener">Back to Reader</a>` : ""}
+      ${r.url ? `<a class="cta" href="${esc(r.url)}" target="_blank" rel="noopener">Back to ${r.site ? "site" : "Reader"}</a>` : ""}
       <button class="cta ${r.url ? "ghost" : ""}" data-act="finish">Finished early</button>
       <div class="row2"><button class="link" data-act="home">Home</button><button class="link" data-act="cancel">Cancel session</button></div>
     </div>`;
@@ -460,7 +460,7 @@ const deviceType = () => /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "S
 function startSession() {
   const it = pickInfo(S.pick), st = S.setup, now = Date.now();
   const music = st.pl ? st.pl.name : st.other ? (st.otherText.trim() || SILENCE) : st.music;
-  S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book,
+  S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book, site:it.site,
     minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000,
     pl: st.pl ? { uri:st.pl.uri, url:st.pl.url } : null, spotify: st.pl ? "pending" : null };
   if (st.pl) call("/api/spotify/play", { uri: st.pl.uri, type: deviceType() }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
