@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15f";
+const VERSION = "2026.12.15g";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -22,6 +22,13 @@ const SITES = [
   { id:"soul", label:"Soul", site:true, title:"Soul", url:"https://thesouldevotional.github.io", icon:"sites/soul.png", color:"#2a7350", grad:"#164430" },
   { id:"thinkingcapsules", label:"Thinking Capsules", site:true, title:"Thinking Capsules", url:"https://thinkingcapsules.github.io", icon:"sites/thinkingcapsules.png", color:"#2f4f99", grad:"#1a2d5e" },
 ];
+// dalla webapp sulla Home di iOS un link _blank si apre in un browser interno che sospende l'app
+// (il timer non parte): i siti si aprono in Chrome, il browser di default, con il suo schema
+const homeApp = navigator.standalone === true;
+const siteHref = url => homeApp ? url.replace(/^https:\/\//, "googlechromes://") : url;
+const siteAttrs = url => homeApp ? `href="${esc(siteHref(url))}"` : `href="${esc(url)}" target="_blank" rel="noopener"`;
+function openSite(url) { if (homeApp) location.href = siteHref(url); else window.open(url, "_blank", "noopener"); }
+
 const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pagina elenco
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
 const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
@@ -227,7 +234,7 @@ function setupPage() {
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
-      <div class="dock">${it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open ${it.site ? "site" : "in Reader"}</a>` : `<button ${startAttrs}>Start</button>`}
+      <div class="dock">${it.site ? `<button data-site-start="1" class="cta">Start · open site</button>` : it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
         <div class="hint">Until ${hhmm(Date.now() + st.minutes * 60000)}</div></div>
     </div>`;
 }
@@ -262,7 +269,7 @@ function sessionPage() {
       ${r.pl && r.spotify === "pending" ? `<div class="hint">Starting Spotify…</div>` : ""}
       ${r.pl && r.spotify === "ok" ? `<div class="hint">Playing on ${esc(r.device || "Spotify")}</div>` : ""}
       ${r.pl && r.spotify && !["ok", "pending"].includes(r.spotify) ? `<a class="note" href="${esc(r.pl.url)}" target="_blank" rel="noopener">Spotify didn't start (open the Spotify app first). Open the playlist</a>` : ""}
-      ${r.url ? `<a class="cta" href="${esc(r.url)}" target="_blank" rel="noopener">Back to ${r.site ? "site" : "Reader"}</a>` : ""}
+      ${r.url ? `<a class="cta" ${r.site ? siteAttrs(r.url) : `href="${esc(r.url)}" target="_blank" rel="noopener"`}>Back to ${r.site ? "site" : "Reader"}</a>` : ""}
       <button class="cta ${r.url ? "ghost" : ""}" data-act="finish">Finished early</button>
       <div class="row2"><button class="link" data-act="home">Home</button><button class="link" data-act="cancel">Cancel session</button></div>
     </div>`;
@@ -577,6 +584,7 @@ document.addEventListener("click", e => {
     return history.back();
   }
   if (act === "other") { S.setup.other = true; S.setup.pl = null; render(); return document.getElementById("otherMusic")?.focus(); }
+  if (b.dataset.siteStart) { const url = pickInfo(S.pick).url; startSession(); return openSite(url); } // prima la sessione, poi il sito
   if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
   if (act === "finish") return openFinish(true);
   if (act === "keep") { S.view = "session"; return render(); }
