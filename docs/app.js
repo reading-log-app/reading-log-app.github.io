@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15d";
+const VERSION = "2026.12.15e";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -160,7 +160,7 @@ function home() {
       <button class="refresh ${S.loading ? "spin" : ""}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
     ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     ${run ? `<button class="now" data-act="session"><span>Reading now</span><b class="clamp2">${esc(run.title)}</b><small>Until ${hhmm(run.endAt)}</small></button>` : ""}
-    ${recent.length ? `<div class="sec">Continue Reading</div><div class="up">${recent.map(({ b, x }) => `
+    ${recent.length ? `<div class="sec">Continue Reading${recent.length > 1 ? `<span class="arr"><button class="mini" data-act="up-prev" aria-label="Previous" disabled>${ICON.back}</button><button class="mini nx" data-act="up-next" aria-label="Next">${ICON.back}</button></span>` : ""}</div><div class="up">${recent.map(({ b, x }) => `
       <button class="card" data-book="${esc(b.id)}"><div class="blur" style="background-image:url('${esc(b.cover || "")}')"></div>
         <div class="in">${cover(b)}<div><div class="k">Last read · ${shortDate(x.date)}</div><div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></div>
         <div class="last">${x.minutes} min${x.music && x.music !== SILENCE ? ` · ${esc(x.music)}` : ""}</div></button>`).join("")}</div>` : ""}
@@ -312,6 +312,7 @@ function render() {
   app.innerHTML = v === "home" ? home() : LISTS.includes(v) ? listPage(v)
     : v === "stats" && S.stats ? statsPage() : v === "challenge" ? challengePage()
     : v === "setup" ? setupPage() : v === "pick" && S.picking ? pickPage() : v === "session" && S.run ? sessionPage() : v === "finish" && S.run ? finishPage() : home();
+  upArrows();
 }
 
 // ---------- stats ----------
@@ -548,6 +549,10 @@ document.addEventListener("click", e => {
   const b = e.target.closest("button, a[data-act]"); if (!b) return;
   const act = b.dataset.act;
   if (act === "refresh") return load(true);
+  if (act === "up-prev" || act === "up-next") {
+    const up = document.querySelector(".up"), w = up.querySelector(".card").offsetWidth + 12;
+    return up.scrollBy({ left: act === "up-next" ? w : -w, behavior: "smooth" });
+  }
   if (act === "back") return history.state?.view ? history.back() : goHome();
   if (act === "home") return goHome();
   if (act === "stats") return openStats();
@@ -599,6 +604,15 @@ document.addEventListener("click", e => {
     return openSetup({ kind:"src", id });
   }
 });
+
+// frecce di Continue Reading: spente all'inizio e alla fine dello slider
+function upArrows() {
+  const up = document.querySelector(".up"); if (!up) return;
+  const prev = document.querySelector('[data-act="up-prev"]'), next = document.querySelector('[data-act="up-next"]');
+  if (prev) prev.disabled = up.scrollLeft < 4;
+  if (next) next.disabled = up.scrollLeft + up.clientWidth > up.scrollWidth - 4;
+}
+document.addEventListener("scroll", e => { if (e.target.classList?.contains("up")) upArrows(); }, true);
 
 document.addEventListener("input", e => {
   const t = e.target;

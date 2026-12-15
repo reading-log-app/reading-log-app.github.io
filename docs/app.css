@@ -33,7 +33,12 @@ a { color:inherit; text-decoration:none; }
 .sec small { font:400 15px -apple-system, system-ui; color:var(--muted); }
 
 /* Continue Reading */
-.up { display:flex; gap:12px; overflow-x:auto; padding:0 18px 6px; scroll-snap-type:x mandatory; scrollbar-width:none; }
+.sec .arr { display:flex; gap:8px; align-self:center; }
+.sec .arr .mini { width:32px; height:32px; border-radius:50%; background:var(--fill); display:grid; place-items:center; }
+.sec .arr .mini svg { width:15px; height:15px; }
+.sec .arr .mini.nx svg { transform:scaleX(-1); }
+.sec .arr .mini:disabled { opacity:.3; }
+.up { display:flex; gap:12px; overflow-x:auto; padding:0 18px 6px; scroll-padding:0 18px; scroll-snap-type:x mandatory; scrollbar-width:none; }
 .up::-webkit-scrollbar, .tiles::-webkit-scrollbar { display:none; }
 .card { flex:0 0 min(300px, 82vw); scroll-snap-align:start; border-radius:16px; overflow:hidden; position:relative; isolation:isolate; height:196px; color:#fff; background:#333; }
 .card.on { box-shadow:inset 0 0 0 3px #fff; }
@@ -67,6 +72,7 @@ a { color:inherit; text-decoration:none; }
   #app { max-width:1040px; }
   .head, .sec { padding-left:28px; padding-right:28px; }
   .up, .tiles { padding-left:28px; padding-right:28px; }
+  .up { scroll-padding:0 28px; }
   .err { margin-left:28px; margin-right:28px; }
   .grid { grid-template-columns:repeat(auto-fill, minmax(156px, 1fr)); gap:28px 22px; padding:0 28px; }
   .grid .t { font-size:14px; margin-top:9px; }
