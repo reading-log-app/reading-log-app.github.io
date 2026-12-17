@@ -77,9 +77,11 @@ async function literalReading(env) {
 }
 
 // reading goal di Literal (la "challenge" annuale), dal più recente, con i libri contati
-async function literalGoals(env) {
-  const cached = await env.KV.get("literal_goals", "json");
-  if (cached) return cached;
+async function literalGoals(env, refresh = false) {
+  if (!refresh) {
+    const cached = await env.KV.get("literal_goals", "json");
+    if (cached) return cached;
+  }
   const q = "{myGoalParticipations(limit:20,offset:0){progress profile{handle} goal{name slug target startDate endDate} books{createdAt book{id title authors{name} cover}}}}";
   const out = (await literalQuery(env, q)).myGoalParticipations.map(g => ({
     name: g.goal.name, target: g.goal.target, progress: g.progress,
@@ -257,7 +259,7 @@ async function api(request, env, url) {
       return json(env, { ok: true });
     }
     case "/api/literal/goals":
-      return json(env, await literalGoals(env));
+      return json(env, await literalGoals(env, url.searchParams.has("refresh")));
     case "/api/config":
       return json(env, { vapid: env.VAPID_PUBLIC, vault: env.VAULT });
     case "/api/spotify/login":

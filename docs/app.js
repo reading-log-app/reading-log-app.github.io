@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.17";
+const VERSION = "2026.12.17b";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -86,7 +86,7 @@ async function load(refresh = false) {
     if (rs.ok) { S.sessions = await rs.json(); store.set("rl_sessions", JSON.stringify(S.sessions)); }
     if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
     loadSpotify(refresh);
-    loadGoals();
+    loadGoals(refresh);
   } catch (e) {
     // fetch fallisce con TypeError quando manca la rete
     S.error = e instanceof TypeError ? (S.lib ? "Offline: showing what's saved on this device." : "Offline, and nothing is saved on this device yet.")
@@ -423,9 +423,9 @@ function setStats(from, to, moved) {
 }
 
 // ---------- challenge di Literal ----------
-async function loadGoals() {
+async function loadGoals(refresh = false) {
   try {
-    const r = await call("/api/literal/goals");
+    const r = await call(`/api/literal/goals${refresh ? "?refresh=1" : ""}`);
     if (r.ok) { S.goals = await r.json(); store.set("rl_goals", JSON.stringify(S.goals)); }
   } catch {}
   if (S.view === "challenge" || S.view === "home") render();
