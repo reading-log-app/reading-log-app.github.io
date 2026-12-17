@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.15h";
+const VERSION = "2026.12.17";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -225,6 +225,7 @@ function setupPage() {
         <input type="time" id="startTime" class="chip time ${st.start ? "on" : ""}" value="${st.start || hhmm(Date.now())}"></div>
       <div class="lbl">Duration</div>
       <div class="chips">${DURATIONS.map(m => `<button class="chip ${st.minutes === m ? "on" : ""}" data-min="${m}">${m} min</button>`).join("")}</div>
+      ${it.book ? `<label class="tog"><input type="checkbox" id="setPaper" ${st.paper ? "checked" : ""}> Paper book</label>` : ""}
       <div class="lbl">Listening</div>
       <div class="chips">${music.map(m => `<button class="chip ${st.music === m && !st.other && !st.pl ? "on" : ""}" data-music="${esc(m)}">${m === SILENCE ? "Silence" : esc(m)}</button>`).join("")}
         <button class="chip ${st.other ? "on" : ""}" data-act="other">Other…</button></div>
@@ -237,7 +238,7 @@ function setupPage() {
       ${st.other ? `<input class="field" id="otherMusic" placeholder="Playlist or album" value="${esc(st.otherText || "")}" autocomplete="off">` : ""}
       ${canPush && Notification.permission === "default" ? `<button class="note" data-act="notify">Turn on the alert for when time is up</button>` : ""}
       ${canPush && Notification.permission === "denied" ? `<div class="note off">Notifications are blocked in the iPhone settings for this app.</div>` : ""}
-      <div class="dock">${it.site ? `<button data-site-start="1" class="cta">Start · open site</button>` : it.url ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
+      <div class="dock">${it.site ? `<button data-site-start="1" class="cta">Start · open site</button>` : it.url && !st.paper ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
         <div class="hint">${st.start ? `From ${st.start} · ` : ""}Until ${hhmm(setupStart(st) + st.minutes * 60000)}</div></div>
     </div>`;
 }
@@ -279,7 +280,7 @@ function sessionPage() {
 }
 
 function logLine(f) {
-  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.finished ? " ↳ finished ✅" : ""}`;
+  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.paper ? " ↳ 📄 paper" : ""}${f.finished ? " ↳ finished ✅" : ""}`;
 }
 function obsidianLink(line) {
   const vault = S.config?.vault; if (!vault) return null;
@@ -296,6 +297,7 @@ function finishPage() {
       <div class="stepper"><button data-step="-5">−</button><input id="finMin" type="number" inputmode="numeric" min="1" value="${f.minutes}"><button data-step="5">+</button></div>
       <div class="lbl">Title in the log</div>
       <input class="field" id="finLabel" value="${esc(f.label)}" autocomplete="off">
+      ${r.book ? `<label class="tog"><input type="checkbox" id="finPaper" ${f.paper ? "checked" : ""}> Paper book</label>` : ""}
       ${r.book ? `<label class="tog"><input type="checkbox" id="finDone" ${f.finished ? "checked" : ""}> I finished the book</label>` : ""}
       <div class="lbl">Line</div>
       <div class="line" id="finLine">${esc(line)}</div>
@@ -363,6 +365,7 @@ function statsPage() {
   const titles = Object.entries(per).sort((a, b) => b[1] - a[1]);
   const span = st.month && st.month === ymOf(new Date()) ? dayCount(st.from, lastDay(st.month)) : dayCount(st.from, st.to);
   const finished = list.filter(x => x.finished);
+  const paperMin = sumMin(list.filter(x => x.paper));
   const card = (emoji, k, v, color, sub = "") => `<div class="scard" style="--c:${color}"><div class="se">${emoji}</div><div class="sv">${v}</div><div class="sk">${k}</div>${sub ? `<div class="ss">${sub}</div>` : ""}</div>`;
 
   // minuti per giorno del periodo (fino a 62 giorni; oltre, per mese)
@@ -398,7 +401,7 @@ function statsPage() {
       ${S.custom || !st.month ? `<div class="row2 dates"><input class="field" type="date" id="stFrom" value="${st.from}" max="${iso(new Date())}"><input class="field" type="date" id="stTo" value="${st.to}" max="${iso(new Date())}"></div>`
         : `<button class="link center-link" data-act="custom">Custom range</button>`}
       <div class="scards">
-        ${card("⌛", "Total time", fmtMin(minutes), "#6b5b95", `${minutes} minutes`)}
+        ${card("⌛", "Total time", fmtMin(minutes), "#6b5b95", `${minutes} minutes${paperMin ? ` · ${fmtMin(paperMin)} on paper` : ""}`)}
         ${card("🗓️", "Days logged", days, "#2f7d5c", `of ${span}`)}
         ${card("🧮", "Daily average", `${Math.round(minutes / span)} min`, "#2f5fd0")}
         ${card("📖", "Titles logged", titles.length, "#c2562e")}
@@ -459,7 +462,9 @@ function openSetup(pick) {
   S.pick = pick;
   const it = pickInfo(pick), prev = it && lastFor(it.label);
   const music = prev?.music === AUDIO ? AUDIO : SILENCE;
-  S.setup = { start:null, minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "", pl: null };
+  // carta: se il libro non ha l'epub in Reader, altrimenti come l'ultima sessione dello stesso libro
+  const paper = !!it?.book && (!it.url || !!prev?.paper);
+  S.setup = { start:null, minutes: DURATIONS.includes(prev?.minutes) ? prev.minutes : 30, music, other: false, otherText: "", pl: null, paper };
   go("setup");
 }
 
@@ -478,7 +483,8 @@ function setupStart(st) {
 function startSession() {
   const it = pickInfo(S.pick), st = S.setup, now = setupStart(st), over = now + st.minutes * 60000 <= Date.now();
   const music = st.pl ? st.pl.name : st.other ? (st.otherText.trim() || SILENCE) : st.music;
-  S.run = { pick:S.pick, title:it.title, img:it.img || null, url:it.url, label:it.label, book:!!it.book, site:it.site,
+  const paper = !!it.book && st.paper;
+  S.run = { pick:S.pick, title:it.title, img:it.img || null, url: paper ? null : it.url, label:it.label, book:!!it.book, site:it.site, paper,
     minutes:st.minutes, music, startAt:now, endAt:now + st.minutes * 60000,
     pl: st.pl ? { uri:st.pl.uri, url:st.pl.url } : null, spotify: st.pl ? "pending" : null };
   if (st.pl && !over) call("/api/spotify/play", { uri: st.pl.uri, type: deviceType() }).then(r => r.json()).catch(() => ({ reason:"error" })).then(d => {
@@ -497,7 +503,7 @@ function openFinish(early) {
   const r = S.run;
   const elapsed = Math.max(1, Math.round((Date.now() - r.startAt) / 60000));
   S.fin = { date:ymd(r.startAt), time:hhmm(r.startAt), minutes: early ? Math.min(elapsed, r.minutes) : r.minutes,
-    label:r.label, music:r.music, finished:false };
+    label:r.label, music:r.music, paper:!!r.paper, finished:false };
   S.view = "finish"; render(); window.scrollTo(0, 0);
 }
 
@@ -642,11 +648,13 @@ document.addEventListener("input", e => {
   if (t.id === "finMin") S.fin.minutes = Math.max(1, parseInt(t.value, 10) || 1);
   if (t.id === "finLabel") S.fin.label = t.value.trim();
   if (t.id === "finDone") S.fin.finished = t.checked;
+  if (t.id === "finPaper") S.fin.paper = t.checked;
   refreshLine();
 });
 document.addEventListener("change", e => {
   if (e.target.id === "stFrom") return setStats(e.target.value, S.stats.to, "from");
   if (e.target.id === "stTo") return setStats(S.stats.from, e.target.value, "to");
+  if (e.target.id === "setPaper") { S.setup.paper = e.target.checked; return render(); }
   if (e.target.id === "startTime") { S.setup.start = e.target.value || null; return render(); }
   if (e.target.id === "finDone") { S.fin.finished = e.target.checked; refreshLine(); } });
 
