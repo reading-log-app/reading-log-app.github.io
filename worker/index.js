@@ -271,6 +271,15 @@ async function api(request, env, url) {
       // playlist da mostrare nella preparazione (id), scelte da Ivana; vuoto = nessuna scelta ancora
       if (body) { await env.KV.put("sp_selection", JSON.stringify(body.ids || [])); return json(env, { ok: true }); }
       return json(env, await env.KV.get("sp_selection", "json") || []);
+    case "/api/systems": {
+      // sistema dei tre libri scelto da Ivana per ogni libro in lettura: { idLibro: "learn" | "feel" | "principles" }
+      const map = await env.KV.get("systems", "json") || {};
+      if (body) {
+        if (["learn", "feel", "principles"].includes(body.sistema)) map[body.id] = body.sistema; else delete map[body.id];
+        await env.KV.put("systems", JSON.stringify(map));
+      }
+      return json(env, map);
+    }
     case "/api/spotify/play":
       return json(env, await spPlay(env, body.uri, body.type));
     case "/api/push/subscribe": {

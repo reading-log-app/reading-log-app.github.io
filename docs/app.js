@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.17b";
+const VERSION = "2026.12.22";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -33,6 +33,8 @@ const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pa
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
 const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
 const PAGE = 40;
+// il sistema dei tre libri della reading list di Ivana: uno per imparare, uno per sentire, uno per i principi
+const SYSTEMS = [{ id:"learn", title:"One to learn" }, { id:"feel", title:"One to feel" }, { id:"principles", title:"One for principles" }];
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -67,6 +69,8 @@ const S = {
   custom: false, // in Stats si vedono le date Da/A
   undo: null, // sessione appena annullata, recuperabile per qualche secondo: { run, fin, view, timer }
   goals: json("rl_goals"), // challenge di Literal
+  systems: json("rl_systems") || {}, // { idLibro: "learn" | "feel" | "principles" }, uguale su tutti i dispositivi
+  sysPick: null, // voce del sistema per cui si sta scegliendo il libro
 };
 
 const call = (path, body) => fetch(API + path, {
@@ -78,11 +82,12 @@ const call = (path, body) => fetch(API + path, {
 async function load(refresh = false) {
   S.loading = true; S.error = null; render();
   try {
-    const [r, rs, rc] = await Promise.all([call(`/api/library${refresh ? "?refresh=1" : ""}`), call("/api/sessions"), call("/api/config")]);
+    const [r, rs, rc, ry] = await Promise.all([call(`/api/library${refresh ? "?refresh=1" : ""}`), call("/api/sessions"), call("/api/config"), call("/api/systems")]);
     if (r.status === 401) throw new Error("This device has no valid key.");
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
     S.lib = d; store.set("rl_library", JSON.stringify(d));
+    if (ry.ok) { S.systems = await ry.json(); store.set("rl_systems", JSON.stringify(S.systems)); }
     if (rs.ok) { S.sessions = await rs.json(); store.set("rl_sessions", JSON.stringify(S.sessions)); }
     if (rc.ok) { S.config = await rc.json(); store.set("rl_config", JSON.stringify(S.config)); pushSubscribe(false); }
     loadSpotify(refresh);
@@ -151,6 +156,19 @@ function recentBooks() {
   return out;
 }
 
+// libro in alto per ogni voce del sistema: se ce ne sono più d'uno, quello letto più di recente
+function systemBook(sys) {
+  const books = (S.lib?.books || []).filter(b => S.systems[b.id] === sys);
+  if (books.length < 2) return books[0] || null;
+  for (const x of [...S.sessions].reverse()) { const b = bookOf(x.label); if (b && books.includes(b)) return b; }
+  return books[0];
+}
+function setSystem(id, sys) {
+  if (sys) S.systems[id] = sys; else delete S.systems[id];
+  store.set("rl_systems", JSON.stringify(S.systems));
+  call("/api/systems", { id, sistema: sys || null }).catch(() => {});
+}
+
 // le musiche del log sono nomi scritti a mano, spesso di playlist che non esistono più:
 // finché non c'è Spotify restano solo le due voci fisse più "Other…"
 const musicOptions = () => [SILENCE, AUDIO];
@@ -167,6 +185,9 @@ function home() {
       <button class="refresh ${S.loading ? "spin" : ""}" data-act="refresh" aria-label="Refresh">${ICON.refresh}</button></header>
     ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     ${run ? `<button class="now" data-act="session"><span>Reading now</span><b class="clamp2">${esc(run.title)}</b><small>Until ${hhmm(run.endAt)}</small></button>` : ""}
+    ${lib ? `<div class="sys">${SYSTEMS.map(y => { const b = systemBook(y.id); return b
+      ? `<button data-book="${esc(b.id)}"><div class="k">${y.title}</div>${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`
+      : `<button data-sys="${y.id}"><div class="k">${y.title}</div><div class="empty">Choose a book</div></button>`; }).join("")}</div>` : ""}
     ${recent.length ? `<div class="sec">Continue Reading${recent.length > 1 ? `<span class="arr"><button class="mini" data-act="up-prev" aria-label="Previous" disabled>${ICON.back}</button><button class="mini nx" data-act="up-next" aria-label="Next">${ICON.back}</button></span>` : ""}</div><div class="up">${recent.map(({ b, x }) => `
       <button class="card" data-book="${esc(b.id)}"><div class="blur" style="background-image:url('${esc(b.cover || "")}')"></div>
         <div class="in">${cover(b)}<div><div class="k">Last read · ${shortDate(x.date)}</div><div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></div>
@@ -225,6 +246,7 @@ function setupPage() {
         <input type="time" id="startTime" class="chip time ${st.start ? "on" : ""}" value="${st.start || hhmm(Date.now())}"></div>
       <div class="lbl">Duration</div>
       <div class="chips">${DURATIONS.map(m => `<button class="chip ${st.minutes === m ? "on" : ""}" data-min="${m}">${m} min</button>`).join("")}</div>
+      ${it.book ? `<div class="lbl">System</div><div class="chips">${SYSTEMS.map(y => `<button class="chip ${S.systems[S.pick.id] === y.id ? "on" : ""}" data-set-sys="${y.id}">${y.title}</button>`).join("")}</div>` : ""}
       ${it.book ? `<label class="tog"><input type="checkbox" id="setPaper" ${st.paper ? "checked" : ""}> Paper book</label>` : ""}
       <div class="lbl">Listening</div>
       <div class="chips">${music.map(m => `<button class="chip ${st.music === m && !st.other && !st.pl ? "on" : ""}" data-music="${esc(m)}">${m === SILENCE ? "Silence" : esc(m)}</button>`).join("")}
@@ -241,6 +263,13 @@ function setupPage() {
       <div class="dock">${it.site ? `<button data-site-start="1" class="cta">Start · open site</button>` : it.url && !st.paper ? `<a href="${esc(it.url)}" target="_blank" rel="noopener" ${startAttrs}>Start · open in Reader</a>` : `<button ${startAttrs}>Start</button>`}
         <div class="hint">${st.start ? `From ${st.start} · ` : ""}Until ${hhmm(setupStart(st) + st.minutes * 60000)}</div></div>
     </div>`;
+}
+
+// scelta del libro per una voce del sistema, fra quelli in lettura
+function sysPage() {
+  const y = SYSTEMS.find(x => x.id === S.sysPick), books = S.lib?.books || [];
+  return `<div class="page pickhead">${backBtn()}<h1 class="big">${y.title}</h1><div class="by">Tap the book you are reading for this</div></div>
+    <div class="grid">${books.map(b => `<button data-sys-book="${esc(b.id)}" class="${S.systems[b.id] === y.id ? "on" : ""}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")}</div>`;
 }
 
 // nell'ordine della selezione, che è l'ordine scelto da Ivana
@@ -322,6 +351,7 @@ function render() {
   }
   const v = S.view;
   app.innerHTML = v === "home" ? home() : LISTS.includes(v) ? listPage(v)
+    : v === "sys" && S.sysPick ? sysPage()
     : v === "stats" && S.stats ? statsPage() : v === "challenge" ? challengePage()
     : v === "setup" ? setupPage() : v === "pick" && S.picking ? pickPage() : v === "session" && S.run ? sessionPage() : v === "finish" && S.run ? finishPage() : home();
   upArrows();
@@ -623,6 +653,9 @@ document.addEventListener("click", e => {
     S.fin.minutes = Math.max(1, (+S.fin.minutes || 0) + +b.dataset.step);
     document.getElementById("finMin").value = S.fin.minutes; return refreshLine();
   }
+  if (b.dataset.sys) { S.sysPick = b.dataset.sys; return go("sys"); }
+  if (b.dataset.sysBook) { setSystem(b.dataset.sysBook, S.sysPick); return history.back(); }
+  if (b.dataset.setSys) { const id = S.pick.id; setSystem(id, S.systems[id] === b.dataset.setSys ? null : b.dataset.setSys); return render(); }
   if (b.dataset.book) return openSetup({ kind:"book", id:b.dataset.book });
   if (b.dataset.srcStart) return openSetup({ kind:"src", id:b.dataset.srcStart });
   if (b.dataset.src) {
