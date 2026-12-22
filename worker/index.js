@@ -107,6 +107,8 @@ async function library(env) {
     readerList(env, { category: "email", location: "new" }),
   ]);
   const files = [...epubs, ...pdfs];
+  // libri del book club 2027: in Reader col tag bookclub2027 (anche scritto #bookclub2027)
+  const club = d => Object.keys(d.tags || {}).some(t => /^#?bookclub2027$/i.test(t));
   const used = new Set();
   const books = lit.map(b => {
     const k = norm(shortTitle(b.title));
@@ -115,11 +117,11 @@ async function library(env) {
     return {
       id: `lit-${b.id}`, title: shortTitle(b.title), author: b.authors.map(a => a.name.replace(/\s*\(.*?\)/g, "")).join(", "),
       // la copertina dell'epub in Reader è quasi sempre più grande (800-1600 px) di quella di Literal (~300 px)
-      cover: doc?.image_url || b.cover || null, readerUrl: doc?.url || null, source: "Literal",
+      cover: doc?.image_url || b.cover || null, readerUrl: doc?.url || null, source: "Literal", bookclub: !!doc && club(doc),
     };
   });
-  for (const d of files.filter(d => (d.tags && d.tags.shortlist) && !used.has(d.id))) {
-    books.push({ id: `rdr-${d.id}`, title: shortTitle(d.title), author: d.author, cover: d.image_url, readerUrl: d.url, source: "Reader" });
+  for (const d of files.filter(d => (d.tags && d.tags.shortlist || club(d)) && !used.has(d.id))) {
+    books.push({ id: `rdr-${d.id}`, title: shortTitle(d.title), author: d.author, cover: d.image_url, readerUrl: d.url, source: "Reader", bookclub: club(d) });
   }
   const wittgenstein = feed.filter(d => d.site_name === "Wittgenstein");
   const longform = [...articles, ...wittgenstein].sort((a, b) => (b.saved_at || "").localeCompare(a.saved_at || "")).map(article);
@@ -272,10 +274,10 @@ async function api(request, env, url) {
       if (body) { await env.KV.put("sp_selection", JSON.stringify(body.ids || [])); return json(env, { ok: true }); }
       return json(env, await env.KV.get("sp_selection", "json") || []);
     case "/api/systems": {
-      // sistema dei tre libri scelto da Ivana per ogni libro in lettura: { idLibro: "learn" | "feel" | "principles" }
+      // sistema dei tre libri scelto da Ivana per ogni libro in lettura: { idLibro: "learn" | "feel" | "principles" | "bookclub" }
       const map = await env.KV.get("systems", "json") || {};
       if (body) {
-        if (["learn", "feel", "principles"].includes(body.sistema)) map[body.id] = body.sistema; else delete map[body.id];
+        if (["learn", "feel", "principles", "bookclub"].includes(body.sistema)) map[body.id] = body.sistema; else delete map[body.id];
         await env.KV.put("systems", JSON.stringify(map));
       }
       return json(env, map);

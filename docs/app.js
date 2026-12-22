@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.22";
+const VERSION = "2026.12.22b";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -33,8 +33,10 @@ const LISTS = ["books", "longform", "newsletters"]; // tessere che aprono una pa
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90, 120];
 const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
 const PAGE = 40;
-// il sistema dei tre libri della reading list di Ivana: uno per imparare, uno per sentire, uno per i principi
-const SYSTEMS = [{ id:"learn", title:"One to learn" }, { id:"feel", title:"One to feel" }, { id:"principles", title:"One for principles" }];
+// il sistema dei tre libri della reading list di Ivana (uno per imparare, uno per sentire, uno per i principi)
+// più il libro del mese del book club 2027; short è il nome nelle caselle della home
+const SYSTEMS = [{ id:"learn", title:"One to learn", short:"Learn" }, { id:"feel", title:"One to feel", short:"Feel" },
+  { id:"principles", title:"One for principles", short:"Principles" }, { id:"bookclub", title:"Book club 2027", short:"Book club" }];
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -186,8 +188,8 @@ function home() {
     ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     ${run ? `<button class="now" data-act="session"><span>Reading now</span><b class="clamp2">${esc(run.title)}</b><small>Until ${hhmm(run.endAt)}</small></button>` : ""}
     ${lib ? `<div class="sys">${SYSTEMS.map(y => { const b = systemBook(y.id); return b
-      ? `<button data-book="${esc(b.id)}"><div class="k">${y.title}</div>${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`
-      : `<button data-sys="${y.id}"><div class="k">${y.title}</div><div class="empty">Choose a book</div></button>`; }).join("")}</div>` : ""}
+      ? `<button data-book="${esc(b.id)}"><div class="k">${y.short}</div>${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`
+      : `<button data-sys="${y.id}"><div class="k">${y.short}</div><div class="empty">Choose</div></button>`; }).join("")}</div>` : ""}
     ${recent.length ? `<div class="sec">Continue Reading${recent.length > 1 ? `<span class="arr"><button class="mini" data-act="up-prev" aria-label="Previous" disabled>${ICON.back}</button><button class="mini nx" data-act="up-next" aria-label="Next">${ICON.back}</button></span>` : ""}</div><div class="up">${recent.map(({ b, x }) => `
       <button class="card" data-book="${esc(b.id)}"><div class="blur" style="background-image:url('${esc(b.cover || "")}')"></div>
         <div class="in">${cover(b)}<div><div class="k">Last read · ${shortDate(x.date)}</div><div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></div></div>
@@ -267,8 +269,11 @@ function setupPage() {
 
 // scelta del libro per una voce del sistema, fra quelli in lettura
 function sysPage() {
-  const y = SYSTEMS.find(x => x.id === S.sysPick), books = S.lib?.books || [];
-  return `<div class="page pickhead">${backBtn()}<h1 class="big">${y.title}</h1><div class="by">Tap the book you are reading for this</div></div>
+  const y = SYSTEMS.find(x => x.id === S.sysPick), all = S.lib?.books || [];
+  // per il book club i libri col tag bookclub2027 in Reader; se non ce n'è nessuno, tutti
+  const club = y.id === "bookclub" ? all.filter(b => b.bookclub) : [];
+  const books = club.length ? club : all;
+  return `<div class="page pickhead">${backBtn()}<h1 class="big">${y.title}</h1><div class="by">${club.length ? "Books tagged bookclub2027 in Reader" : "Tap the book you are reading for this"}</div></div>
     <div class="grid">${books.map(b => `<button data-sys-book="${esc(b.id)}" class="${S.systems[b.id] === y.id ? "on" : ""}">${cover(b)}<div class="t clamp2">${esc(b.title)}</div><div class="a">${esc(b.author)}</div></button>`).join("")}</div>`;
 }
 
