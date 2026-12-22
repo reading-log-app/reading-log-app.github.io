@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.22b";
+const VERSION = "2026.12.22c";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -35,8 +35,8 @@ const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
 const PAGE = 40;
 // il sistema dei tre libri della reading list di Ivana (uno per imparare, uno per sentire, uno per i principi)
 // più il libro del mese del book club 2027; short è il nome nelle caselle della home
-const SYSTEMS = [{ id:"learn", title:"One to learn", short:"Learn" }, { id:"feel", title:"One to feel", short:"Feel" },
-  { id:"principles", title:"One for principles", short:"Principles" }, { id:"bookclub", title:"Book club 2027", short:"Book club" }];
+const SYSTEMS = [{ id:"learn", title:"One to learn", short:"Learn", color:"#2f5fd0" }, { id:"feel", title:"One to feel", short:"Feel", color:"#b23a5b" },
+  { id:"principles", title:"One for principles", short:"Principles", color:"#9a7b3c" }, { id:"bookclub", title:"Book club 2027", short:"Book club", color:"#2f7d5c" }];
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -314,7 +314,7 @@ function sessionPage() {
 }
 
 function logLine(f) {
-  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.paper ? " ↳ 📄 paper" : ""}${f.finished ? " ↳ finished ✅" : ""}`;
+  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.system ? ` ↳ 🧭 ${f.system}` : ""}${f.paper ? " ↳ 📄 paper" : ""}${f.finished ? " ↳ finished ✅" : ""}`;
 }
 function obsidianLink(line) {
   const vault = S.config?.vault; if (!vault) return null;
@@ -401,6 +401,11 @@ function statsPage() {
   const span = st.month && st.month === ymOf(new Date()) ? dayCount(st.from, lastDay(st.month)) : dayCount(st.from, st.to);
   const finished = list.filter(x => x.finished);
   const paperMin = sumMin(list.filter(x => x.paper));
+  // minuti per voce del sistema; le sessioni salvate prima del 2026-12-22 non hanno il campo e prendono il sistema attuale del libro
+  const sysOf = x => x.system || S.systems[bookOf(x.label)?.id] || null;
+  const bySys = [...SYSTEMS, { id:null, short:"Outside the system", color:"#8e8e93" }]
+    .map(y => ({ ...y, m: sumMin(list.filter(x => sysOf(x) === y.id)) })).filter(y => y.m);
+  const sysMax = Math.max(1, ...bySys.map(y => y.m));
   const card = (emoji, k, v, color, sub = "") => `<div class="scard" style="--c:${color}"><div class="se">${emoji}</div><div class="sv">${v}</div><div class="sk">${k}</div>${sub ? `<div class="ss">${sub}</div>` : ""}</div>`;
 
   // minuti per giorno del periodo (fino a 62 giorni; oltre, per mese)
@@ -443,6 +448,7 @@ function statsPage() {
         ${card("📚", "Books finished", finished.length, "#9a7b3c", finished.map(x => esc(x.label)).join(" · "))}
         ${card("⏱️", "Sessions", list.length, "#3a8fa3", list.length ? `${Math.round(minutes / list.length)} min each` : "")}</div>
       ${chart}
+      ${bySys.length ? `<div class="lbl">By system</div><div class="tbars">${bySys.map(y => `<div class="tb"><div class="tt"><span>${esc(y.short)}</span><b>${fmtMin(y.m)} · ${Math.round(y.m / minutes * 100)}%</b></div><div class="tr"><i style="width:${y.m / sysMax * 100}%;background:${y.color}"></i></div></div>`).join("")}</div>` : ""}
       ${titles.length ? `<div class="lbl">By title</div><div class="tbars">${titles.map(([t, m]) => `<div class="tb"><div class="tt"><span>${esc(t)}</span><b>${fmtMin(m)}</b></div><div class="tr"><i style="width:${m / titles[0][1] * 100}%;background:${labelColor(t)}"></i></div></div>`).join("")}</div>` : `<div class="hint">No sessions in this period.</div>`}
       ${year}
     </div>`;
@@ -538,7 +544,7 @@ function openFinish(early) {
   const r = S.run;
   const elapsed = Math.max(1, Math.round((Date.now() - r.startAt) / 60000));
   S.fin = { date:ymd(r.startAt), time:hhmm(r.startAt), minutes: early ? Math.min(elapsed, r.minutes) : r.minutes,
-    label:r.label, music:r.music, paper:!!r.paper, finished:false };
+    label:r.label, music:r.music, system: r.book ? S.systems[r.pick.id] || null : null, paper:!!r.paper, finished:false };
   S.view = "finish"; render(); window.scrollTo(0, 0);
 }
 
