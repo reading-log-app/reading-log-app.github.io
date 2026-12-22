@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.22c";
+const VERSION = "2026.12.22d";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -35,8 +35,8 @@ const SILENCE = "No music or audio", AUDIO = "Audiobook / Podcast";
 const PAGE = 40;
 // il sistema dei tre libri della reading list di Ivana (uno per imparare, uno per sentire, uno per i principi)
 // più il libro del mese del book club 2027; short è il nome nelle caselle della home
-const SYSTEMS = [{ id:"learn", title:"One to learn", short:"Learn", color:"#2f5fd0" }, { id:"feel", title:"One to feel", short:"Feel", color:"#b23a5b" },
-  { id:"principles", title:"One for principles", short:"Principles", color:"#9a7b3c" }, { id:"bookclub", title:"Book club 2027", short:"Book club", color:"#2f7d5c" }];
+const SYSTEMS = [{ id:"learn", title:"One to learn", short:"Learn", emoji:"🎓", color:"#2f5fd0" }, { id:"feel", title:"One to feel", short:"Feel", emoji:"🫀", color:"#b23a5b" },
+  { id:"principles", title:"One for principles", short:"Principles", emoji:"🕊️", color:"#9a7b3c" }, { id:"bookclub", title:"Book club 2027", short:"Book club", emoji:"👥", color:"#2f7d5c" }];
 
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -314,7 +314,7 @@ function sessionPage() {
 }
 
 function logLine(f) {
-  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.system ? ` ↳ 🧭 ${f.system}` : ""}${f.paper ? " ↳ 📄 paper" : ""}${f.finished ? " ↳ finished ✅" : ""}`;
+  return `🗓️ [[${f.date}]] • ${f.time} • 🕛 ${f.minutes} minutes ↳ 📖 ${f.label} ↳ 🎧 ${f.music}${f.system ? ` ↳ ${SYSTEMS.find(y => y.id === f.system)?.emoji || ""} ${f.system}` : ""}${f.paper ? " ↳ 📄 paper" : ""}${f.finished ? " ↳ finished ✅" : ""}`;
 }
 function obsidianLink(line) {
   const vault = S.config?.vault; if (!vault) return null;
