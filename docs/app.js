@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.22d";
+const VERSION = "2026.12.30";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -513,6 +513,16 @@ function openSetup(pick) {
 const deviceType = () => /iPhone|Android.*Mobile/.test(navigator.userAgent) ? "Smartphone"
   : /iPad|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? "Tablet" : "Computer";
 
+// sull'iPhone: timer dell'Orologio col Comando Rapido "RL Timer" (riceve i minuti), poi torna a Reader o al sito
+function phoneTimer(back) {
+  if (deviceType() !== "Smartphone" || !S.run) return false;
+  const min = Math.ceil((S.run.endAt - Date.now()) / 60000);
+  if (min < 1) return false;
+  location.href = "shortcuts://x-callback-url/run-shortcut?name=" + encodeURIComponent("RL Timer") + "&input=text&text=" + min
+    + (back ? "&x-success=" + encodeURIComponent(back) : "");
+  return true;
+}
+
 // ora di inizio scelta nella preparazione (sessione partita senza l'app): oggi a quell'ora,
 // ieri se cadrebbe nel futuro (inizio prima di mezzanotte)
 function setupStart(st) {
@@ -644,7 +654,8 @@ document.addEventListener("click", e => {
   }
   if (act === "start-now") { S.setup.start = null; return render(); }
   if (act === "other") { S.setup.other = true; S.setup.pl = null; render(); return document.getElementById("otherMusic")?.focus(); }
-  if (b.dataset.siteStart) { const url = pickInfo(S.pick).url; startSession(); return openSite(url); } // prima la sessione, poi il sito
+  if (b.dataset.siteStart) { const url = pickInfo(S.pick).url; startSession(); return phoneTimer(siteHref(url)) || openSite(url); } // prima la sessione, poi il sito
+  if (act === "start" && deviceType() === "Smartphone") { e.preventDefault(); const url = S.setup.paper ? null : pickInfo(S.pick).url; startSession(); return phoneTimer(url); }
   if (act === "start") return setTimeout(startSession); // il link intanto apre Reader in una nuova finestra
   if (act === "finish") return openFinish(true);
   if (act === "keep") { S.view = "session"; return render(); }
