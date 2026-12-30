@@ -5,7 +5,7 @@
 
 const API = "https://reading-log.ivana-dicarlo.workers.dev";
 // versione mostrata in home; uguale al ?v= di app.js e app.css in index.html
-const VERSION = "2026.12.30";
+const VERSION = "2026.12.30b";
 const SOURCES = [
   { id:"books", title:"Books", color:"#3a3a3c", grad:"#1c1c1e" },
   { id:"longform", title:"Long-form", color:"#c2562e", grad:"#8f3517", label:"Long-form article",
@@ -13,6 +13,7 @@ const SOURCES = [
   { id:"newsletters", title:"Newsletters", color:"#2f5fd0", grad:"#1d3c8c", label:"Newsletter",
     url:"https://read.readwise.io/filter/in%3Ainbox%20AND%20category%3Aemail" },
   { id:"deepstash", title:"Deepstash", color:"#2f7d5c", grad:"#1b4d38", sub:"App", label:"Deepstash" },
+  { id:"paladin", title:"Paladin", color:"#d98a0b", grad:"#9c5a00", sub:"App", label:"Paladin" },
   { id:"podcast", title:"Podcast / video", color:"#4a5568", grad:"#2a313d", sub:"Informative", label:"Podcast / Informative video" },
   { id:"bible", title:"Bible", color:"#9a7b3c", grad:"#5e4a22", sub:"Daily reading", label:"Bibbia" },
 ];
